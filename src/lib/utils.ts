@@ -49,7 +49,7 @@ export function prescriptionText(pe: PlannedExercise): string {
     }`
   }
   const weight = pe.sets[0]?.targetWeight
-  return `${pe.sets.length} 組 · ${pe.sets[0]?.targetReps ?? '-'} 次 · ${formatLb(weight)}`
+  return `${pe.sets.length} 組 · ${pe.sets[0]?.targetReps ?? '-'} 次 · ${weight != null ? formatLb(weight) : '徒手'}`
 }
 
 export function muscleLabel(groups: MuscleGroup[]): string {

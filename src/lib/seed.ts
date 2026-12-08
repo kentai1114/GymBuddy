@@ -1,4 +1,5 @@
 import type { AppState, UserProfile } from './types'
+import { ALL_GEAR, normalizeGear } from './gear'
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: '',
@@ -7,6 +8,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   daysPerWeek: 4,
   preferredSplit: 'push_pull_legs',
   bodyWeightKg: 0,
+  equipment: [...ALL_GEAR],
 }
 
 const GOALS = new Set<UserProfile['goal']>(['strength', 'hypertrophy', 'fat_loss', 'endurance'])
@@ -37,6 +39,7 @@ export function normalizeProfile(raw?: Partial<UserProfile> | null): UserProfile
         ? raw.preferredSplit
         : DEFAULT_PROFILE.preferredSplit,
     bodyWeightKg: Number.isFinite(body) && body >= 30 ? body : 0,
+    equipment: normalizeGear(raw?.equipment),
   }
 }
 

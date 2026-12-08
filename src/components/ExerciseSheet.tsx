@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Minus, Play, Plus, Repeat, X } from 'lucide-react'
 import type { Exercise, PlannedExercise, PlannedSet } from '@/lib/types'
-import { ExerciseAnim } from '@/components/ExerciseAnim'
+import { ExerciseDemo } from '@/components/ExerciseDemo'
 import { SetsTable } from '@/components/SetsTable'
 import { SwapSheet } from '@/components/SwapSheet'
+import { HowTo } from '@/components/HowTo'
 import { formatSeconds } from '@/lib/utils'
 
 const REST_STEP = 15
@@ -25,11 +26,8 @@ export function ExerciseHero({
 }) {
   return (
     <div className="ex-hero">
-      <ExerciseAnim
+      <ExerciseDemo
         exerciseId={exercise.id}
-        kind={exercise.kind}
-        muscle={exercise.muscle}
-        equipment={exercise.equipment}
         size="hero"
       />
       <div className="ex-hero-scrim" />
@@ -143,13 +141,7 @@ export function ExerciseSheet({
           howToOpen={howTo}
           onToggleHowTo={() => setHowTo((v) => !v)}
         />
-        {howTo && (
-          <ol className="howto-steps sheet-howto">
-            {exercise.instructions.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        )}
+        {howTo && <HowTo exercise={exercise} />}
         <ExerciseActions
           restSec={planned.kind === 'strength' || planned.kind === 'timed' ? planned.restSec : undefined}
           onRest={onRest}

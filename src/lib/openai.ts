@@ -1,7 +1,6 @@
 import { resolveLlm } from './settings'
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
 export class LlmError extends Error {
   status?: number
@@ -34,26 +33,13 @@ function messageText(data: ChatPayload | null): string {
   return ''
 }
 
-function headers(kind: 'openai' | 'openrouter', apiKey: string): Record<string, string> {
-  const h: Record<string, string> = {
-    Authorization: `Bearer ${apiKey}`,
-    'Content-Type': 'application/json',
-  }
-  if (kind === 'openrouter') {
-    h['HTTP-Referer'] = typeof location !== 'undefined' ? location.origin : 'https://gymbuddy.app'
-    h['X-Title'] = 'GymBuddy'
-  }
-  return h
-}
-
 async function postCompletion(
-  kind: 'openai' | 'openrouter',
   apiKey: string,
   body: Record<string, unknown>,
 ): Promise<{ res: Response; data: ChatPayload | null }> {
-  const res = await fetch(kind === 'openrouter' ? OPENROUTER_URL : OPENAI_URL, {
+  const res = await fetch(OPENAI_URL, {
     method: 'POST',
-    headers: headers(kind, apiKey),
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   const data = (await res.json().catch(() => null)) as ChatPayload | null
@@ -67,7 +53,7 @@ export async function chatCompletion(options: {
 }): Promise<string> {
   const llm = resolveLlm()
   if (llm.kind === 'local') {
-    throw new LlmError('未設定 API Key。去設定 → LLM 貼上 ChatGPT 或 OpenRouter key。')
+    throw new LlmError('未有 ChatGPT key：喺 .env 或 GitHub secret 設 OPENAI_API_KEY，再登入一次。')
   }
 
   const maxTokens = Math.max(options.maxTokens ?? 1200, 256)
@@ -94,7 +80,7 @@ export async function chatCompletion(options: {
 
   let lastMsg = `${llm.label} 請求失敗`
   for (const body of attempts) {
-    const { res, data } = await postCompletion(llm.kind, llm.apiKey, body)
+    const { res, data } = await postCompletion(llm.apiKey, body)
     if (!res.ok) {
       lastMsg = data?.error?.message || `${llm.label} 錯誤 (${res.status})`
       if (res.status === 400) continue

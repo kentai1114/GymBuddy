@@ -19,6 +19,15 @@ export type Equipment =
   | 'treadmill'
   | 'none'
 
+/** Gear the user can tick as available. Bodyweight moves without a bar are always available. */
+export type Gear = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'kettlebell' | 'treadmill' | 'bar'
+
+/** Muscles the recovery model tracks. */
+export type RecoveryMuscle = 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'core'
+
+/** "How it feels" settings: recovery percent the user picked, and when. */
+export type RecoveryAdjust = Partial<Record<RecoveryMuscle, { percent: number; at: string }>>
+
 export type ExerciseKind = 'strength' | 'cardio' | 'timed'
 
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced'
@@ -32,7 +41,6 @@ export interface Exercise {
   equipment: Equipment
   kind: ExerciseKind
   instructions: string[]
-  youtubeId?: string
   defaultSets?: number
   defaultReps?: number
   defaultRestSec?: number
@@ -83,15 +91,24 @@ export interface UserProfile {
   daysPerWeek: number
   preferredSplit: 'push_pull_legs' | 'upper_lower' | 'full_body' | 'bro_split'
   bodyWeightKg: number
+  /** Equipment available where they train. */
+  equipment: Gear[]
 }
 
 export interface SuggestInput {
   focus?: MuscleGroup[]
   minutes?: number
+  /** Exercise ids of the plan being replaced (換一套); at least half of the new plan must differ. */
+  avoid?: string[]
+  /** Moves from the last few plans; used only as a soft preference. */
+  recent?: string[]
+  /** Manual recovery settings, so plans use the same recovery numbers the user sees. */
+  recoveryAdjust?: RecoveryAdjust
 }
 
 export interface AppState {
   profile: UserProfile
   sessions: WorkoutSession[]
   activeSessionId: string | null
+  recoveryAdjust?: RecoveryAdjust
 }

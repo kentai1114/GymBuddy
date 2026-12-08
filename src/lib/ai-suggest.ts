@@ -1,6 +1,6 @@
-import { differenceInHours, parseISO } from 'date-fns'
 import type {
   Exercise,
+  Gear,
   MuscleGroup,
   PlannedExercise,
   SuggestInput,
@@ -10,21 +10,11 @@ import type {
 import { EXERCISES, getExercise, MUSCLE_LABELS } from '@/data/exercises'
 import { lastCompleted, localDateKey, uid, formatMinutes } from './utils'
 import { chatCompletion, extractJsonObject } from './openai'
-import { progressWeight, suggestStartWeight, usesWeight } from './loading'
+import { progressWeight, roundToPlates, suggestStartWeight, usesWeight } from './loading'
 import { hasLlmConfigured, resolveLlm } from './settings'
 import { TARGET_MINUTES } from './stats'
-import { kgToLb } from './units'
-
-const RECOVERY_HOURS: Partial<Record<MuscleGroup, number>> = {
-  chest: 48,
-  back: 48,
-  shoulders: 48,
-  arms: 36,
-  legs: 72,
-  core: 24,
-  cardio: 12,
-  full_body: 48,
-}
+import { ALL_GEAR, canDo, gearSummary } from './gear'
+import { RECOVERY_MUSCLES, STATUS_LABEL, computeRecovery, recoveryPercent, type RecoveryMap } from './recovery'
 
 const VALID_MUSCLES = new Set<MuscleGroup>([
   'chest',
@@ -89,25 +79,17 @@ const TEMPLATES: FocusPlan[] = [
   },
 ]
 
-function hoursSinceMuscle(sessions: WorkoutSession[], muscle: MuscleGroup): number {
-  let latest: string | undefined
-  for (const s of sessions) {
-    if (s.status !== 'completed' || !s.completedAt) continue
-    if (!s.focus.includes(muscle)) continue
-    if (!latest || s.completedAt > latest) latest = s.completedAt
-  }
-  if (!latest) return 999
-  return differenceInHours(new Date(), parseISO(latest))
+function recoveryFor(sessions: WorkoutSession[], profile: UserProfile, input?: SuggestInput): RecoveryMap {
+  return computeRecovery(sessions, input?.recoveryAdjust, profile.bodyWeightKg)
 }
 
-function scorePlan(plan: FocusPlan, sessions: WorkoutSession[]): number {
-  let score = 0
-  for (const m of plan.focus) {
-    const hours = hoursSinceMuscle(sessions, m)
-    const need = RECOVERY_HOURS[m] ?? 48
-    if (hours >= need) score += Math.min(hours / need, 3)
-    else score -= (need - hours) / need
-  }
+function scorePlan(plan: FocusPlan, sessions: WorkoutSession[], rec: RecoveryMap): number {
+  // Average readiness of the muscles the template trains: 100% → +1, 70% → 0, 40% → −1.
+  // Cardio is left out so templates with a cardio finisher don't look fresher.
+  const trained = plan.focus.filter((m) => m !== 'cardio')
+  let score = trained.length
+    ? trained.reduce((sum, m) => sum + (recoveryPercent(rec, m) - 70) / 30, 0) / trained.length
+    : 0
   const last = lastCompleted(sessions)
   if (last) {
     const overlap = plan.focus.filter((m) => last.focus.includes(m)).length
@@ -186,8 +168,9 @@ export function buildPlannedExercises(
       finiteNumber(detail?.restSec) ?? ex.defaultRestSec ?? (ex.kind === 'cardio' ? 60 : 75)
     const prev = lastWeight(sessions, exerciseId)
     const reps = finiteNumber(detail?.reps) ?? ex.defaultReps ?? 10
+    const llmWeight = finiteNumber(detail?.weight)
     const weight =
-      finiteNumber(detail?.weight) ??
+      (llmWeight != null ? roundToPlates(ex, llmWeight) : undefined) ??
       (prev != null
         ? progressWeight(ex, profile, prev)
         : suggestStartWeight(ex, profile, reps))
@@ -254,17 +237,21 @@ function weightNote(
   const level =
     profile.experience === 'beginner' ? '新手' : profile.experience === 'advanced' ? '進階' : '中階'
   const body =
-    profile.bodyWeightKg > 0 ? `你 ${kgToLb(profile.bodyWeightKg, 1)} lb 體重` : '你嘅體型'
+    profile.bodyWeightKg > 0 ? `你 ${Math.round(profile.bodyWeightKg * 10) / 10} kg 體重` : '你嘅體型'
   return `未做過嘅動作，重量係按${body}同「${level}」估嘅起步值，第一組當試重，唔順就即場改。`
 }
 
-function recoveryNotes(sessions: WorkoutSession[]): string[] {
-  return (['chest', 'back', 'shoulders', 'arms', 'legs'] as MuscleGroup[]).map((m) => {
-    const hours = hoursSinceMuscle(sessions, m)
-    const need = RECOVERY_HOURS[m] ?? 48
-    if (hours >= need) return `${MUSCLE_LABELS[m]}: 已恢復（${hours}h）`
-    return `${MUSCLE_LABELS[m]}: 尚需約 ${need - hours}h`
-  })
+/** Explains the equipment filter when it is on, and warns when it leaves too few moves. */
+function gearNote(profile: UserProfile, picked: number, minutes: number): string {
+  if (profile.equipment.length === ALL_GEAR.length) return ''
+  const base = `只用你有嘅器材（${gearSummary(profile.equipment)}）。`
+  const want = targetExerciseCount(minutes)
+  if (picked < want) return `${base}合適嘅動作得 ${picked} 個，可以每個加多組，或者喺「有咩器材」加返其他器材。`
+  return base
+}
+
+function recoveryNotes(rec: RecoveryMap): string[] {
+  return RECOVERY_MUSCLES.map((m) => `${rec[m].label}: ${rec[m].percent}%（${STATUS_LABEL[rec[m].status]}）`)
 }
 
 export interface SuggestionResult {
@@ -311,7 +298,16 @@ const SYNERGY: Partial<Record<MuscleGroup, MuscleGroup[]>> = {
   core: ['cardio'],
 }
 
-function pickExerciseIds(focus: MuscleGroup[], minutes: number): string[] {
+function pickExerciseIds(
+  focus: MuscleGroup[],
+  minutes: number,
+  gear: readonly Gear[],
+  avoid: readonly string[] = [],
+  recent: readonly string[] = [],
+): string[] {
+  const usable = EXERCISES.filter((e) => canDo(e, gear))
+  /** Moves from the plan being replaced sort last, then moves from recent plans. */
+  const fresh = (e: Exercise) => (avoid.includes(e.id) ? 0 : recent.includes(e.id) ? 1 : 2)
   const muscles = resolveFocus(focus)
   const count = targetExerciseCount(minutes)
   const picked: string[] = []
@@ -320,11 +316,9 @@ function pickExerciseIds(focus: MuscleGroup[], minutes: number): string[] {
   const primary = muscles.length ? muscles : (['full_body'] as MuscleGroup[])
 
   const listFor = (m: MuscleGroup) =>
-    EXERCISES.filter((e) => e.muscle === m).sort((a, b) => {
-      const ca = isCompound(a) ? 1 : 0
-      const cb = isCompound(b) ? 1 : 0
-      return cb - ca
-    })
+    usable
+      .filter((e) => e.muscle === m)
+      .sort((a, b) => fresh(b) - fresh(a) || Number(isCompound(b)) - Number(isCompound(a)))
 
   let guard = 0
   while (picked.length < count && guard < 24) {
@@ -342,12 +336,12 @@ function pickExerciseIds(focus: MuscleGroup[], minutes: number): string[] {
   if (picked.length < count) {
     const synergy = primary.flatMap((m) => SYNERGY[m] ?? [])
     const fillMuscles = [...new Set([...primary, ...synergy])]
-    const extras = EXERCISES.filter(
+    const extras = usable.filter(
       (e) =>
         !used.has(e.id) &&
         (fillMuscles.includes(e.muscle) ||
           e.secondaryMuscles.some((m) => primary.includes(m))),
-    ).sort((a, b) => Number(isCompound(b)) - Number(isCompound(a)))
+    ).sort((a, b) => fresh(b) - fresh(a) || Number(isCompound(b)) - Number(isCompound(a)))
     for (const e of extras) {
       picked.push(e.id)
       used.add(e.id)
@@ -356,7 +350,9 @@ function pickExerciseIds(focus: MuscleGroup[], minutes: number): string[] {
   }
 
   if (minutes >= 90 && !picked.some((id) => getExercise(id)?.muscle === 'core')) {
-    const core = EXERCISES.find((e) => e.muscle === 'core' && !used.has(e.id))
+    const core = usable
+      .filter((e) => e.muscle === 'core' && !used.has(e.id))
+      .sort((a, b) => fresh(b) - fresh(a))[0]
     if (core) {
       if (picked.length >= count) {
         const drop = [...picked].reverse().find((id) => getExercise(id)?.kind !== 'cardio')
@@ -372,12 +368,55 @@ function pickExerciseIds(focus: MuscleGroup[], minutes: number): string[] {
 
   if (minutes >= 120 && !picked.some((id) => getExercise(id)?.kind === 'cardio')) {
     const cardio =
-      EXERCISES.find((e) => e.id === (minutes >= 150 ? 'treadmill-run-10' : 'treadmill-run-5')) ??
-      EXERCISES.find((e) => e.kind === 'cardio' && !used.has(e.id))
+      usable.find(
+        (e) => e.id === (minutes >= 150 ? 'treadmill-run-10' : 'treadmill-run-5') && fresh(e),
+      ) ??
+      usable.filter((e) => e.kind === 'cardio' && !used.has(e.id)).sort((a, b) => fresh(b) - fresh(a))[0]
     if (cardio && !used.has(cardio.id)) picked.push(cardio.id)
   }
 
   return picked.slice(0, Math.max(count, minutes >= 120 ? count + 1 : count))
+}
+
+/**
+ * 換一套 promise: at least half of the new plan is different from the plan it replaces.
+ * Swaps repeated moves for unused ones (same muscle and kind first) until that holds,
+ * or until the user's equipment runs out of alternatives.
+ */
+function enforceVariety(
+  ids: string[],
+  avoid: readonly string[],
+  gear: readonly Gear[],
+  focus: MuscleGroup[],
+  recent: readonly string[] = [],
+): string[] {
+  if (!avoid.length) return ids
+  const out = [...ids]
+  const maxRepeat = Math.floor(out.length / 2)
+  const repeats = () => out.filter((id) => avoid.includes(id)).length
+  const areas = new Set<MuscleGroup>([...resolveFocus(focus), ...focus.flatMap((m) => SYNERGY[m] ?? [])])
+  for (let i = out.length - 1; i >= 0 && repeats() > maxRepeat; i -= 1) {
+    if (!avoid.includes(out[i])) continue
+    const current = getExercise(out[i])
+    if (!current) continue
+    const pool = EXERCISES.filter(
+      (e) => canDo(e, gear) && !avoid.includes(e.id) && !out.includes(e.id),
+    ).sort((a, b) => Number(recent.includes(a.id)) - Number(recent.includes(b.id)))
+    const pick =
+      pool.find((e) => e.muscle === current.muscle && e.kind === current.kind) ??
+      pool.find((e) => e.muscle === current.muscle) ??
+      pool.find((e) => areas.has(e.muscle) && e.kind === current.kind) ??
+      pool.find((e) => areas.has(e.muscle))
+    if (pick) out[i] = pick.id
+  }
+  return out
+}
+
+function varietyNote(ids: string[], avoid: readonly string[]): string {
+  if (!avoid.length) return ''
+  const changed = ids.filter((id) => !avoid.includes(id)).length
+  if (changed * 2 >= ids.length) return `同上一套比，換咗 ${changed}／${ids.length} 個動作。`
+  return `同上一套比只換到 ${changed}／${ids.length} 個動作：你揀嘅部位同器材冇咁多其他選擇。`
 }
 
 function planTitle(focus: MuscleGroup[], minutes: number): string {
@@ -396,14 +435,12 @@ function planTitle(focus: MuscleGroup[], minutes: number): string {
   return `今日練${label}`
 }
 
-function freshnessWarning(sessions: WorkoutSession[], focus: MuscleGroup[]): string {
-  const tired = resolveFocus(focus).filter((m) => {
-    const hours = hoursSinceMuscle(sessions, m)
-    const need = RECOVERY_HOURS[m] ?? 48
-    return hours < need
-  })
+function freshnessWarning(rec: RecoveryMap, focus: MuscleGroup[]): string {
+  const tired = resolveFocus(focus).filter((m) => recoveryPercent(rec, m) < 70)
   if (!tired.length) return ''
-  return `留意：${tired.map((m) => MUSCLE_LABELS[m]).join('、')}仲未完全恢復，課表會偏可控重量。`
+  return `留意：${tired
+    .map((m) => `${MUSCLE_LABELS[m]}（${recoveryPercent(rec, m)}%）`)
+    .join('、')}仲未完全恢復，課表會偏可控重量。`
 }
 
 function buildCustomPlan(
@@ -414,8 +451,17 @@ function buildCustomPlan(
   const minutes = input.minutes && input.minutes > 0 ? input.minutes : TARGET_MINUTES
   const focus = (input.focus ?? []).filter((m) => VALID_MUSCLES.has(m))
   const resolved = focus.length ? focus : (['full_body'] as MuscleGroup[])
-  const exerciseIds = pickExerciseIds(resolved, minutes)
-  const warn = freshnessWarning(sessions, resolved)
+  const avoid = input.avoid ?? []
+  const recent = input.recent ?? []
+  const exerciseIds = enforceVariety(
+    pickExerciseIds(resolved, minutes, profile.equipment, avoid, recent),
+    avoid,
+    profile.equipment,
+    resolved,
+    recent,
+  )
+  const rec = recoveryFor(sessions, profile, input)
+  const warn = freshnessWarning(rec, resolved)
   const title = planTitle(focus.length ? focus : resolved, minutes)
   const session: WorkoutSession = {
     id: uid('ws'),
@@ -431,10 +477,12 @@ function buildCustomPlan(
 
   const reason = [
     `你揀咗${resolved.map((m) => MUSCLE_LABELS[m]).join('、')}，時長 ${formatMinutes(minutes)}。`,
+    varietyNote(exerciseIds, avoid),
     minutes >= 120
       ? '長課會分複合動作 → 孤立動作 → 核心／有氧收尾，中間記得飲水。'
       : '複合動作先行，再補孤立同核心。',
     warn,
+    gearNote(profile, exerciseIds.length, minutes),
     profile.goal === 'hypertrophy'
       ? '依你嘅增肌目標，組數偏中高、休息 60–90 秒。'
       : profile.goal === 'strength'
@@ -445,7 +493,7 @@ function buildCustomPlan(
     .filter(Boolean)
     .join(' ')
 
-  return { session, reason, recoveryNotes: recoveryNotes(sessions), source: 'heuristic' }
+  return { session, reason, recoveryNotes: recoveryNotes(rec), source: 'heuristic' }
 }
 
 export function suggestWorkoutHeuristic(
@@ -457,18 +505,35 @@ export function suggestWorkoutHeuristic(
     return buildCustomPlan(sessions, profile, {
       focus: input.focus,
       minutes: input.minutes ?? TARGET_MINUTES,
+      avoid: input.avoid,
+      recent: input.recent,
+      recoveryAdjust: input.recoveryAdjust,
     })
   }
 
+  const rec = recoveryFor(sessions, profile, input)
   const ranked = [...TEMPLATES]
-    .map((plan) => ({ plan, score: scorePlan(plan, sessions) }))
+    .map((plan) => ({ plan, score: scorePlan(plan, sessions, rec) }))
     .sort((a, b) => b.score - a.score)
 
   const best = ranked[0].plan
-  const notes = recoveryNotes(sessions)
+  const notes = recoveryNotes(rec)
   const minutes = input?.minutes ?? TARGET_MINUTES
-  const exerciseIds =
-    minutes === TARGET_MINUTES ? best.exerciseIds : pickExerciseIds(best.focus, minutes)
+  const templateFits = best.exerciseIds.every((id) => {
+    const ex = getExercise(id)
+    return ex ? canDo(ex, profile.equipment) : false
+  })
+  const avoid = input?.avoid ?? []
+  const recent = input?.recent ?? []
+  const exerciseIds = enforceVariety(
+    minutes === TARGET_MINUTES && templateFits && !avoid.length
+      ? best.exerciseIds
+      : pickExerciseIds(best.focus, minutes, profile.equipment, avoid, recent),
+    avoid,
+    profile.equipment,
+    best.focus,
+    recent,
+  )
 
   const session: WorkoutSession = {
     id: uid('ws'),
@@ -489,6 +554,8 @@ export function suggestWorkoutHeuristic(
       ? `上次係「${last.title}」，今日轉做「${session.title}」避免重複刺激。`
       : '未有足夠紀錄，先由平衡模板開始。',
     minutes >= 120 ? `呢堂拉長到 ${formatMinutes(minutes)}，會加配件同收尾。` : '',
+    varietyNote(exerciseIds, avoid),
+    gearNote(profile, exerciseIds.length, minutes),
     profile.goal === 'hypertrophy'
       ? '依你嘅增肌目標，組數偏中高、休息 60–90 秒。'
       : profile.goal === 'strength'
@@ -521,7 +588,7 @@ function buildHistoryContext(
     .sort((a, b) => (b.completedAt! > a.completedAt! ? 1 : -1))
     .slice(0, 8)
 
-  const catalog = EXERCISES.map((e) => {
+  const catalog = EXERCISES.filter((e) => canDo(e, profile.equipment)).map((e) => {
     const start = suggestStartWeight(e, profile)
     const load = start != null ? `start ${start}kg` : 'bodyweight'
     return `${e.id} | ${e.nameZh} | ${e.muscle} | ${e.kind} | ${e.equipment} | ${load}`
@@ -544,10 +611,13 @@ function buildHistoryContext(
 
   return `Profile: ${JSON.stringify(profile)}
 Requested muscles: ${wanted}
+Available equipment: ${gearSummary(profile.equipment)}
 Requested duration minutes: ${minutes}
+Plan being replaced (at least half of the new exercises must be different): ${input?.avoid?.length ? input.avoid.join(', ') : '(none)'}
+Used in the last few plans (prefer other moves when they fit): ${input?.recent?.length ? input.recent.join(', ') : '(none)'}
 Target exercise count: ${targetExerciseCount(minutes)}
 Recovery notes:
-${recoveryNotes(sessions).join('\n')}
+${recoveryNotes(recoveryFor(sessions, profile, input)).join('\n')}
 Recent workouts:
 ${history || '(none)'}
 Exercise catalog (use ONLY these exerciseId values):
@@ -596,14 +666,15 @@ title (short Cantonese), focus (array of muscle ids), goal (one Cantonese senten
 estimatedMinutes (number), reason (short Cantonese: why this session),
 exercises (array of {exerciseId, sets?, reps?, restSec?, weight?, durationSec?}).
 Rules:
-- Use ONLY exerciseId values from the catalog.
+- Use ONLY exerciseId values from the catalog. The catalog already lists only moves the user's equipment allows; never suggest anything else.
+- If a plan is being replaced, at least half of your exerciseIds must NOT appear in it. Prefer entirely new moves.
 - Honor requested muscles if provided. Prefer recovered muscles if user asked you to choose.
 - estimatedMinutes MUST be ${minutes}.
 - Use about ${count} exercises so the session lasts ${minutes} minutes (including rest).
 - For 90+ minutes: compounds first, then accessories, finish with core.
 - For 120+ minutes: two blocks (A then B), more isolation, and a cardio or core finisher. Mention hydration in goal.
 - 3-5 sets for compounds, 2-4 for isolation, rest 60-120s.
-- For kind=timed (plank, wall-sit, holds): use durationSec in seconds, never reps.
+- For kind=timed (plank, side plank, holds): use durationSec in seconds, never reps.
 - For kind=cardio: one set, durationSec in seconds.
 - ALWAYS set weight (kg) for every exercise whose equipment is barbell, dumbbell, cable, machine or kettlebell. Never return reps without a weight for those.
 - The catalog gives a "start Xkg" reference sized to this user's body weight and level: use it, or beat it when history shows they already lift more.
@@ -621,7 +692,10 @@ Rules:
     const parsed = extractJsonObject(content) as LlmPlan
     const exerciseIds = (parsed.exercises ?? [])
       .map((e) => e.exerciseId)
-      .filter((id): id is string => Boolean(id && getExercise(id)))
+      .filter((id): id is string => {
+        const ex = id ? getExercise(id) : undefined
+        return Boolean(ex && canDo(ex, profile.equipment))
+      })
 
     if (exerciseIds.length < 3) {
       return { ...fallback, reason: `${fallback.reason}（LLM 回傳唔完整，已用本地建議）` }
@@ -631,6 +705,15 @@ Rules:
       .filter((m): m is MuscleGroup => VALID_MUSCLES.has(m as MuscleGroup))
       .slice(0, 6)
 
+    const avoid = input?.avoid ?? []
+    const finalIds = enforceVariety(
+      [...new Set(exerciseIds)].slice(0, 16),
+      avoid,
+      profile.equipment,
+      focus.length ? focus : fallback.session.focus,
+      input?.recent ?? [],
+    )
+
     const session: WorkoutSession = {
       id: uid('ws'),
       date: localDateKey(),
@@ -639,10 +722,10 @@ Rules:
       goal: parsed.goal?.trim() || fallback.session.goal,
       estimatedMinutes: minutes,
       exercises: buildPlannedExercises(
-        exerciseIds.slice(0, 16),
+        finalIds,
         sessions,
         profile,
-        parsed.exercises?.filter((e) => e.exerciseId && getExercise(e.exerciseId)) as Array<{
+        parsed.exercises?.filter((e) => e.exerciseId && finalIds.includes(e.exerciseId)) as Array<{
           exerciseId: string
           sets?: number
           reps?: number
@@ -658,7 +741,11 @@ Rules:
 
     return {
       session,
-      reason: [parsed.reason?.trim() || fallback.reason, weightNote(sessions, session, profile)]
+      reason: [
+        parsed.reason?.trim() || fallback.reason,
+        varietyNote(finalIds, avoid),
+        weightNote(sessions, session, profile),
+      ]
         .filter(Boolean)
         .join(' '),
       recoveryNotes: fallback.recoveryNotes,

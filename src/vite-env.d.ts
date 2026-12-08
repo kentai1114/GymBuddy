@@ -1,16 +1,11 @@
 /// <reference types="vite/client" />
 
-interface ImportMetaEnv {
-  readonly OPENAI_API_KEY?: string
-  readonly OPENAI_MODEL?: string
-  readonly VITE_OPENAI_API_KEY?: string
-  readonly VITE_OPENAI_MODEL?: string
-  readonly OPENROUTER_API_KEY?: string
-  readonly OPENROUTER_MODEL?: string
-  readonly VITE_OPENROUTER_API_KEY?: string
-  readonly VITE_OPENROUTER_MODEL?: string
-}
+/** Login gate settings baked in at build time (null = no login, dev only). */
+declare const __GATE__: { salt: string; iterations: number; hash: string } | null
 
-interface ImportMeta {
-  readonly env: ImportMetaEnv
+/** ChatGPT settings baked in at build time; the key is encrypted with the login password. */
+declare const __LLM__: {
+  model: string
+  enc?: { salt: string; iterations: number; iv: string; data: string }
+  plainKey?: string
 }

@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { PlannedExercise, PlannedSet } from '@/lib/types'
-import { kgToLb, lbToKg } from '@/lib/units'
+import { displayLb, lbToKg } from '@/lib/units'
 
 export function SetsTable({
   pe,
@@ -50,7 +51,7 @@ export function SetsTable({
             <>
               <OutlinedField
                 label="重量 (lb)"
-                value={set.targetWeight != null ? kgToLb(set.targetWeight) : undefined}
+                value={set.targetWeight != null ? displayLb(set.targetWeight) : undefined}
                 disabled={set.completed}
                 min={0}
                 step={5}
@@ -79,7 +80,7 @@ export function SetsTable({
               />
               <OutlinedField
                 label="重量 (lb)"
-                value={set.targetWeight != null ? kgToLb(set.targetWeight) : undefined}
+                value={set.targetWeight != null ? displayLb(set.targetWeight) : undefined}
                 disabled={set.completed}
                 min={0}
                 step={5}
@@ -127,6 +128,9 @@ function OutlinedField({
   decimal?: boolean
   onChange: (value: number | undefined) => void
 }) {
+  // While the field has focus, show exactly what was typed; the stored value is
+  // converted (e.g. lb → kg) and would otherwise be re-rounded on every keystroke.
+  const [draft, setDraft] = useState<string | null>(null)
   return (
     <label className="set-field">
       <span>{label}</span>
@@ -137,8 +141,16 @@ function OutlinedField({
         min={min}
         step={step}
         disabled={disabled}
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+        value={draft ?? value ?? ''}
+        onFocus={() => setDraft(value != null ? String(value) : '')}
+        onBlur={() => setDraft(null)}
+        onChange={(e) => {
+          const raw = e.target.value
+          setDraft(raw)
+          if (raw === '') return onChange(undefined)
+          const n = Number(raw)
+          if (Number.isFinite(n)) onChange(n)
+        }}
       />
     </label>
   )

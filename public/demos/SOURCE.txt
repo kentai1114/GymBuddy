@@ -1,0 +1,12 @@
+Exercise demo sources
+
+1. Clips in this folder (public/demos/*.mp4) are from namnq/workout-free-videos v2.0.0.
+   The publisher released the videos under CC0 1.0 (public domain).
+   https://github.com/namnq/workout-free-videos
+
+2. Clips in public/demos/stills/ are two-photo loops made from the start and end photos
+   in yuhonas/free-exercise-db, released under the Unlicense (public domain).
+   https://github.com/yuhonas/free-exercise-db
+
+openGym's exercise animations are not used: they are (c) Gym visual and licensed
+for use inside openGym only.

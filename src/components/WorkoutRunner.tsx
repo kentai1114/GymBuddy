@@ -1,20 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { differenceInSeconds, parseISO } from 'date-fns'
-import { Check, MoreHorizontal, SkipForward, X } from 'lucide-react'
+import { Check, ListOrdered, MoreHorizontal, SkipForward, X } from 'lucide-react'
 import { useWorkout } from '@/context/WorkoutContext'
 import { getExercise } from '@/data/exercises'
 import { ExerciseHero, ExerciseActions } from '@/components/ExerciseSheet'
+import { HowTo } from '@/components/HowTo'
 import { SetsTable } from '@/components/SetsTable'
 import { HoldTimer } from '@/components/HoldTimer'
 import { SwapSheet } from '@/components/SwapSheet'
+import { PlanEditor } from '@/components/PlanEditor'
 import { formatSeconds, sessionProgress } from '@/lib/utils'
 import type { PlannedSet, WorkoutSession } from '@/lib/types'
+import { holdScreenAwake, primeSound, signalDone } from '@/lib/alert'
 
 export function WorkoutRunner({ session }: { session: WorkoutSession }) {
   const { completeSet, finishSession, updateSet, replaceExercise, addSet, updatePlanned } = useWorkout()
   const [swapOpen, setSwapOpen] = useState(false)
   const [howTo, setHowTo] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [restEndAt, setRestEndAt] = useState<number | null>(null)
 
   const flat = useMemo(
@@ -61,9 +65,21 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
     }
   }, [current?.key])
 
+  useEffect(() => holdScreenAwake(), [])
+
   useEffect(() => {
-    if (restEndAt && restLeft <= 0) setRestEndAt(null)
+    if (restEndAt && restLeft <= 0) {
+      signalDone()
+      setRestEndAt(null)
+    }
   }, [restEndAt, restLeft])
+
+  // Beep when a timed hold or cardio countdown reaches zero.
+  const prevHold = useRef(holdLeft)
+  useEffect(() => {
+    if (prevHold.current > 0 && holdLeft === 0) signalDone()
+    prevHold.current = holdLeft
+  }, [holdLeft])
 
   useEffect(() => {
     if (!holdRunning || holdLeft <= 0) return
@@ -88,6 +104,7 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
 
   const onCompleteSet = () => {
     if (!current || resting) return
+    primeSound()
 
     if (usesTimer) {
       const target = current.set.targetDurationSec ?? 45
@@ -146,18 +163,23 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
       </div>
       {menu && (
         <div className="lift-menu">
+          <button
+            type="button"
+            className="btn btn-ghost btn-block"
+            onClick={() => {
+              setEditing(true)
+              setMenu(false)
+            }}
+          >
+            <ListOrdered size={16} />
+            編輯課表（加、刪、調次序）
+          </button>
           <button type="button" className="btn btn-danger btn-block" onClick={() => finishSession(session.id)}>
             結束訓練
           </button>
         </div>
       )}
-      {howTo && (
-        <ol className="howto-steps sheet-howto">
-          {currentExercise.instructions.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-      )}
+      {howTo && <HowTo exercise={currentExercise} />}
       <ExerciseActions
         restSec={current.ex.kind === 'cardio' ? undefined : current.ex.restSec}
         onRest={(sec) => updatePlanned(session.id, current.ex.id, { restSec: sec })}
@@ -188,12 +210,32 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
             total={holdTotal}
             running={holdRunning}
             onToggle={() => {
+              primeSound()
               if (holdLeft <= 0) setHoldLeft(holdTotal)
               setHoldRunning((v) => !v)
             }}
           />
         )}
       </div>
+
+      {editing && (
+        <div className="sheet-root">
+          <button type="button" className="sheet-backdrop" onClick={() => setEditing(false)} aria-label="關閉" />
+          <section className="sheet-card sheet-card-compact plan-edit-sheet">
+            <div className="row space-between" style={{ marginBottom: 6 }}>
+              <h3>編輯課表</h3>
+              <button type="button" className="chip active" onClick={() => setEditing(false)}>
+                <Check size={14} />
+                完成
+              </button>
+            </div>
+            <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.82rem' }}>
+              做咗嘅動作會保留喺紀錄度，唔可以刪。
+            </p>
+            <PlanEditor session={session} />
+          </section>
+        </div>
+      )}
 
       {resting && (
         <section className="rest-overlay">

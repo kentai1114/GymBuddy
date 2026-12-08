@@ -24,9 +24,21 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check login password secret
+        env:
+          GYM_PASSWORD: ${{ secrets.GYM_PASSWORD }}
+        run: |
+          if [ -z "$GYM_PASSWORD" ]; then
+            echo "::error::Add a repository secret named GYM_PASSWORD (Settings > Secrets and variables > Actions). It is the GymBuddy login password, at least 8 characters."
+            exit 1
+          fi
       - name: Build
         env:
           GITHUB_PAGES_BASE: /${{ github.event.repository.name }}/
+          GYM_PASSWORD: ${{ secrets.GYM_PASSWORD }}
+          # Optional. The key is encrypted with GYM_PASSWORD before it goes into the site.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -83,7 +83,7 @@ export function HistoryPage() {
         </div>
       </section>
 
-      <RecoveryStrip sessions={state.sessions} />
+      <RecoveryStrip />
 
       <section className="panel">
         <div className="row space-between" style={{ marginBottom: 12 }}>

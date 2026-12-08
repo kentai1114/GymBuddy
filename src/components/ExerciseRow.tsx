@@ -1,6 +1,6 @@
-import { MoreHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowUp, MoreHorizontal, Trash2 } from 'lucide-react'
 import type { Exercise, PlannedExercise } from '@/lib/types'
-import { ExerciseAnim } from '@/components/ExerciseAnim'
+import { ExerciseDemo } from '@/components/ExerciseDemo'
 import { MuscleMap } from '@/components/MuscleMap'
 import { prescriptionText } from '@/lib/utils'
 
@@ -10,22 +10,22 @@ export function ExerciseRow({
   done,
   onOpen,
   onMore,
+  edit,
 }: {
   exercise: Exercise
   planned: PlannedExercise
   done?: boolean
   onOpen: () => void
   onMore?: () => void
+  /** Edit mode controls; a missing handler shows that control disabled. */
+  edit?: { onUp?: () => void; onDown?: () => void; onRemove?: () => void }
 }) {
   return (
     <div className={`ex-row${done ? ' done' : ''}`}>
       <button type="button" className="ex-row-main" onClick={onOpen}>
         <span className="ex-row-thumb">
-          <ExerciseAnim
+          <ExerciseDemo
             exerciseId={exercise.id}
-            kind={exercise.kind}
-            muscle={exercise.muscle}
-            equipment={exercise.equipment}
           />
           <span className="ex-row-map">
             <MuscleMap muscle={exercise.muscle} />
@@ -36,7 +36,25 @@ export function ExerciseRow({
           <span className="muted">{prescriptionText(planned)}</span>
         </span>
       </button>
-      {onMore && (
+      {edit ? (
+        <div className="ex-row-edit">
+          <button type="button" aria-label="上移" disabled={!edit.onUp} onClick={edit.onUp}>
+            <ArrowUp size={16} />
+          </button>
+          <button type="button" aria-label="下移" disabled={!edit.onDown} onClick={edit.onDown}>
+            <ArrowDown size={16} />
+          </button>
+          <button
+            type="button"
+            className="danger"
+            aria-label="刪除"
+            disabled={!edit.onRemove}
+            onClick={edit.onRemove}
+          >
+            <Trash2 size={16} />
+          </button>
+        </div>
+      ) : onMore && (
         <button type="button" className="ex-row-more" onClick={onMore} aria-label="換動作">
           <MoreHorizontal size={18} />
         </button>

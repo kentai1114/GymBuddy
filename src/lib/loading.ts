@@ -1,4 +1,5 @@
 import type { Exercise, UserProfile } from './types'
+import { KG_PER_LB, lbToKg } from './units'
 
 /**
  * Starting-load estimates so a plan never says "3 組 x 10 次" with no weight.
@@ -67,7 +68,54 @@ const BODYWEIGHT_FRACTION: Record<string, number> = {
   'assisted-pull-up': 0.35,
   // kettlebell (per hand)
   'kettlebell-swing': 0.2,
-  'kettlebell-deadlift': 0.3,
+  'kb-row': 0.2,
+  'kb-press': 0.12,
+  'kb-single-leg-deadlift': 0.2,
+  'kb-thruster': 0.12,
+  // added moves
+  'incline-bench-press': 0.5,
+  'decline-bench-press': 0.6,
+  'reverse-grip-row': 0.55,
+  'rack-pull': 1.1,
+  'upright-row': 0.3,
+  'barbell-shrug': 0.8,
+  'ez-bar-curl': 0.3,
+  'reverse-curl': 0.22,
+  'wrist-curl': 0.25,
+  'barbell-lunge': 0.45,
+  'sumo-deadlift': 1.0,
+  'ab-rollout': 0.27,
+  'db-fly': 0.14,
+  'incline-db-fly': 0.12,
+  'db-pullover': 0.2,
+  'db-bent-row': 0.22,
+  'db-curl': 0.14,
+  'incline-db-curl': 0.1,
+  'db-skull-crusher': 0.1,
+  'db-squat': 0.22,
+  'db-rdl': 0.25,
+  'db-calf-raise': 0.25,
+  'db-side-bend': 0.25,
+  'low-cable-fly': 0.12,
+  'vbar-pulldown': 0.6,
+  'reverse-grip-pulldown': 0.6,
+  'single-arm-cable-row': 0.3,
+  'cable-lateral-raise': 0.06,
+  'cable-front-raise': 0.12,
+  'cable-curl': 0.3,
+  'rope-pushdown': 0.28,
+  'cable-overhead-triceps': 0.25,
+  'cable-pull-through': 0.4,
+  'pallof-press': 0.15,
+  'cable-chop': 0.2,
+  'smith-bench': 0.5,
+  'smith-squat': 0.7,
+  'reverse-pec-deck': 0.25,
+  'hack-squat': 1.0,
+  'seated-leg-curl': 0.35,
+  'hip-adduction': 0.4,
+  'leg-press-calf': 1.0,
+  'ab-machine': 0.3,
 }
 
 const EQUIPMENT_FALLBACK: Partial<Record<Exercise['equipment'], number>> = {
@@ -91,7 +139,8 @@ const GOAL_FACTOR: Record<UserProfile['goal'], number> = {
   endurance: 0.85,
 }
 
-const KETTLEBELLS = [8, 12, 16, 20, 24, 28, 32, 40]
+/** Gyms here are in lb: kettlebells as sold in lb. */
+const KETTLEBELLS_LB = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100]
 
 /** Does this exercise take an external load at all? */
 export function usesWeight(ex: Exercise): boolean {
@@ -104,17 +153,24 @@ function snap(value: number, step: number): number {
   return Math.round(value / step) * step
 }
 
-function roundToPlates(ex: Exercise, kg: number): number {
+/** Round a load to what a lb gym can give you; takes and returns kg. */
+export function roundToPlates(ex: Exercise, kg: number): number {
+  const lb = kg / KG_PER_LB
+  let out: number
   switch (ex.equipment) {
     case 'barbell':
-      return Math.max(20, snap(kg, 2.5))
+      out = Math.max(45, snap(lb, 5))
+      break
     case 'kettlebell':
-      return KETTLEBELLS.reduce((best, k) => (Math.abs(k - kg) < Math.abs(best - kg) ? k : best))
+      out = KETTLEBELLS_LB.reduce((best, k) => (Math.abs(k - lb) < Math.abs(best - lb) ? k : best))
+      break
     case 'dumbbell':
-      return Math.max(2, kg < 12 ? snap(kg, 1) : snap(kg, 2.5))
+      out = Math.max(5, lb < 15 ? snap(lb, 2.5) : snap(lb, 5))
+      break
     default:
-      return Math.max(5, snap(kg, 2.5))
+      out = Math.max(10, snap(lb, 5))
   }
+  return lbToKg(out)
 }
 
 /**
@@ -145,13 +201,14 @@ export function suggestStartWeight(
 
 /** Smallest load above `from` that the gym can actually give you. */
 function nextIncrement(ex: Exercise, from: number): number {
+  const lb = Math.round((from / KG_PER_LB) * 2) / 2
   switch (ex.equipment) {
     case 'kettlebell':
-      return KETTLEBELLS.find((k) => k > from) ?? from + 4
+      return lbToKg(KETTLEBELLS_LB.find((k) => k > lb) ?? lb + 10)
     case 'dumbbell':
-      return from < 12 ? from + 1 : from + 2.5
+      return lbToKg(lb < 15 ? lb + 2.5 : lb + 5)
     default:
-      return from + 2.5
+      return lbToKg(lb + 5)
   }
 }
 
@@ -162,5 +219,5 @@ export function progressWeight(ex: Exercise, profile: UserProfile, previous: num
   }
   const gain = profile.goal === 'strength' ? 0.025 : 0.015
   const rounded = roundToPlates(ex, previous * (1 + gain))
-  return Math.min(300, rounded > previous ? rounded : nextIncrement(ex, previous))
+  return Math.min(300, rounded > previous + 0.01 ? rounded : nextIncrement(ex, previous))
 }

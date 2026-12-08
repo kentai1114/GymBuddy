@@ -7,7 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { AppState, PlannedExercise, PlannedSet, SuggestInput, UserProfile, WorkoutSession } from '@/lib/types'
+import type {
+  AppState,
+  PlannedExercise,
+  PlannedSet,
+  RecoveryMuscle,
+  SuggestInput,
+  UserProfile,
+  WorkoutSession,
+} from '@/lib/types'
+import { computeRecovery, type RecoveryMap } from '@/lib/recovery'
 import type { SuggestionResult } from '@/lib/ai-suggest'
 import { loadState, saveState } from '@/lib/storage'
 import { buildPlannedExercises, suggestWorkoutWithLlm } from '@/lib/ai-suggest'
@@ -31,6 +40,9 @@ interface WorkoutContextValue {
     patch: Partial<PlannedSet>,
   ) => void
   replaceExercise: (sessionId: string, plannedId: string, newExerciseId: string) => void
+  addExercise: (sessionId: string, exerciseId: string) => void
+  removeExercise: (sessionId: string, plannedId: string) => void
+  moveExercise: (sessionId: string, plannedId: string, delta: -1 | 1) => void
   addSet: (sessionId: string, plannedId: string) => void
   updatePlanned: (
     sessionId: string,
@@ -45,6 +57,9 @@ interface WorkoutContextValue {
   ) => void
   finishSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => void
+  recovery: RecoveryMap
+  /** Set how a muscle feels now (0–100), or null to go back to the estimate. */
+  adjustRecovery: (muscle: RecoveryMuscle, percent: number | null) => void
 }
 
 const WorkoutContext = createContext<WorkoutContextValue | null>(null)
@@ -79,15 +94,20 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
 
   const generateSuggestion = useCallback(
     async (input?: SuggestInput) => {
-      return suggestWorkoutWithLlm(state.sessions, state.profile, input)
+      return suggestWorkoutWithLlm(state.sessions, state.profile, {
+        ...input,
+        recoveryAdjust: state.recoveryAdjust,
+      })
     },
-    [state.sessions, state.profile],
+    [state.sessions, state.profile, state.recoveryAdjust],
   )
 
   const adoptSuggestion = useCallback(
     async (session?: WorkoutSession) => {
       const next =
-        session ?? (await suggestWorkoutWithLlm(state.sessions, state.profile)).session
+        session ??
+        (await suggestWorkoutWithLlm(state.sessions, state.profile, { recoveryAdjust: state.recoveryAdjust }))
+          .session
       setState((prev) => ({
         ...prev,
         sessions: [next, ...prev.sessions.filter((s) => s.status !== 'planned')],
@@ -95,7 +115,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
       }))
       return next
     },
-    [state.sessions, state.profile],
+    [state.sessions, state.profile, state.recoveryAdjust],
   )
 
   const startSession = useCallback((sessionId: string) => {
@@ -159,6 +179,58 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
         }),
       }
     })
+  }, [])
+
+  const addExercise = useCallback((sessionId: string, exerciseId: string) => {
+    setState((prev) => {
+      const session = prev.sessions.find((s) => s.id === sessionId)
+      if (!session) return prev
+      const built = buildPlannedExercises(
+        [exerciseId],
+        prev.sessions,
+        prev.profile,
+        undefined,
+        session.estimatedMinutes,
+      )[0]
+      return {
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId ? { ...s, exercises: [...s.exercises, built] } : s,
+        ),
+      }
+    })
+  }, [])
+
+  /** Removes an exercise; ones with logged sets stay so the history keeps them. */
+  const removeExercise = useCallback((sessionId: string, plannedId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              exercises: s.exercises.filter(
+                (e) => e.id !== plannedId || e.sets.some((set) => set.completed),
+              ),
+            }
+          : s,
+      ),
+    }))
+  }, [])
+
+  const moveExercise = useCallback((sessionId: string, plannedId: string, delta: -1 | 1) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s
+        const i = s.exercises.findIndex((e) => e.id === plannedId)
+        const j = i + delta
+        if (i < 0 || j < 0 || j >= s.exercises.length) return s
+        const next = [...s.exercises]
+        ;[next[i], next[j]] = [next[j], next[i]]
+        return { ...s, exercises: next }
+      }),
+    }))
   }, [])
 
   const addSet = useCallback((sessionId: string, plannedId: string) => {
@@ -265,6 +337,27 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
+  // Recomputed when history or manual settings change; also ticks every 10 minutes.
+  const [clock, setClock] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 10 * 60 * 1000)
+    return () => window.clearInterval(t)
+  }, [])
+  const recovery = useMemo(
+    () => computeRecovery(state.sessions, state.recoveryAdjust, state.profile.bodyWeightKg, clock),
+    [state.sessions, state.recoveryAdjust, state.profile.bodyWeightKg, clock],
+  )
+
+  const adjustRecovery = useCallback((muscle: RecoveryMuscle, percent: number | null) => {
+    setState((prev) => {
+      const next = { ...(prev.recoveryAdjust ?? {}) }
+      if (percent == null) delete next[muscle]
+      else next[muscle] = { percent, at: new Date().toISOString() }
+      return { ...prev, recoveryAdjust: next }
+    })
+    setClock(Date.now())
+  }, [])
+
   const value: WorkoutContextValue = {
     state,
     todaySession,
@@ -276,11 +369,16 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     updateProfile,
     updateSet,
     replaceExercise,
+    addExercise,
+    removeExercise,
+    moveExercise,
     addSet,
     updatePlanned,
     completeSet,
     finishSession,
     deleteSession,
+    recovery,
+    adjustRecovery,
   }
 
   return <WorkoutContext.Provider value={value}>{children}</WorkoutContext.Provider>

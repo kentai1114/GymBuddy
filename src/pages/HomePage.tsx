@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeftRight, Check, ChevronDown, Loader2, Sparkles } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronDown, Loader2, Pencil, Sparkles } from 'lucide-react'
 import { useWorkout } from '@/context/WorkoutContext'
 import { WorkoutRunner } from '@/components/WorkoutRunner'
 import { ExerciseRow } from '@/components/ExerciseRow'
@@ -8,12 +8,14 @@ import { ExerciseSheet } from '@/components/ExerciseSheet'
 import { SessionReview } from '@/components/SessionReview'
 import { SuggestForm } from '@/components/SuggestForm'
 import { SwapSheet } from '@/components/SwapSheet'
+import { PlanEditor } from '@/components/PlanEditor'
 import { AppHeader } from '@/components/Layout'
 import { DURATION_OPTIONS, getExercise } from '@/data/exercises'
 import { sessionKcal, sessionMinutes, sessionVolumeKg } from '@/lib/stats'
 import { formatMinutes } from '@/lib/utils'
 import { formatVolumeLb } from '@/lib/units'
 import type { MuscleGroup, SuggestInput } from '@/lib/types'
+import { recentExerciseIds, rememberPlan } from '@/lib/recent-plans'
 
 export function HomePage() {
   const {
@@ -28,6 +30,8 @@ export function HomePage() {
     addSet,
     updatePlanned,
     deleteSession,
+    updateProfile,
+    recovery,
   } = useWorkout()
   const [loading, setLoading] = useState(false)
   const [customizing, setCustomizing] = useState(false)
@@ -41,6 +45,7 @@ export function HomePage() {
     setLoading(true)
     try {
       const result = await generateSuggestion(input)
+      rememberPlan(result.session.exercises.map((pe) => pe.exerciseId))
       await adoptSuggestion(result.session)
       setReason(result.reason)
       setCustomizing(false)
@@ -82,9 +87,12 @@ export function HomePage() {
         <SuggestForm
           focus={focus}
           minutes={minutes}
+          gear={state.profile.equipment}
+          recovery={recovery}
           loading={loading}
           onToggleMuscle={toggleMuscle}
           onMinutes={setMinutes}
+          onGear={(equipment) => updateProfile({ equipment })}
           onSuggest={() => void runSuggest({ focus, minutes })}
           onAuto={() => void runSuggest({ minutes })}
         />
@@ -108,6 +116,8 @@ export function HomePage() {
             void runSuggest({
               focus: todaySession.focus.length ? todaySession.focus : undefined,
               minutes: todaySession.estimatedMinutes,
+              avoid: todaySession.exercises.map((pe) => pe.exerciseId),
+              recent: recentExerciseIds(),
             })
           }
           onDuration={(mins) =>
@@ -180,6 +190,7 @@ function UpNext({
 }) {
   const muscles = useMemo(() => new Set(session.focus), [session.focus])
   const [durOpen, setDurOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   return (
     <>
@@ -231,24 +242,40 @@ function UpNext({
         {reason && <p className="plan-reason">{reason}</p>}
       </section>
 
-      <div className="ex-timeline">
-        {session.exercises.map((pe) => {
-          const ex = getExercise(pe.exerciseId)
-          if (!ex) return null
-          return (
-            <ExerciseRow
-              key={pe.id}
-              exercise={ex}
-              planned={pe}
-              onOpen={() => onOpen(pe.id)}
-              onMore={() => onMore(pe.id)}
-            />
-          )
-        })}
+      <div className="plan-edit-bar">
+        <button type="button" className={`chip${editing ? ' active' : ''}`} onClick={() => setEditing((v) => !v)}>
+          {editing ? <Check size={14} /> : <Pencil size={14} />}
+          {editing ? '完成編輯' : '編輯課表'}
+        </button>
       </div>
 
+      {editing ? (
+        <PlanEditor session={session} onOpen={onOpen} />
+      ) : (
+        <div className="ex-timeline">
+          {session.exercises.map((pe) => {
+            const ex = getExercise(pe.exerciseId)
+            if (!ex) return null
+            return (
+              <ExerciseRow
+                key={pe.id}
+                exercise={ex}
+                planned={pe}
+                onOpen={() => onOpen(pe.id)}
+                onMore={() => onMore(pe.id)}
+              />
+            )
+          })}
+        </div>
+      )}
+
       <div className="sticky-cta sticky-cta-row">
-        <button type="button" className="btn btn-primary btn-block display-btn" onClick={onStart}>
+        <button
+          type="button"
+          className="btn btn-primary btn-block display-btn"
+          disabled={!session.exercises.length}
+          onClick={onStart}
+        >
           開始訓練
         </button>
         <button type="button" className="btn btn-ghost btn-block" onClick={onReselect}>

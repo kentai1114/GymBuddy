@@ -1,54 +1,16 @@
-const CACHE = 'gymbuddy-v1'
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(['./', './index.html', './manifest.json']))
-      .then(() => self.skipWaiting()),
-  )
-})
+// GymBuddy is a plain website now (no installable app).
+// This file stays only so browsers that installed the old service worker
+// pick up this version, clear its cache and unregister it.
+self.addEventListener('install', () => self.skipWaiting())
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
-  )
-})
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return
-
-  const url = new URL(event.request.url)
-  if (url.origin !== location.origin) return
-
-  if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy))
-          return res
-        })
-        .catch(() => caches.match('./index.html')),
-    )
-    return
-  }
-
-  event.respondWith(
-    caches.match(event.request).then((hit) => {
-      const fetched = fetch(event.request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone()
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-          }
-          return res
-        })
-        .catch(() => hit)
-      return hit || fetched
-    }),
+    (async () => {
+      const keys = await caches.keys()
+      await Promise.all(keys.map((key) => caches.delete(key)))
+      await self.registration.unregister()
+      const clients = await self.clients.matchAll({ type: 'window' })
+      clients.forEach((client) => client.navigate(client.url))
+    })(),
   )
 })
