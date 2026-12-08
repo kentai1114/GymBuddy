@@ -2040,3 +2040,27 @@ h3 {
   min-height: 50px;
   line-height: 1.1;
 }
+
+/* Demo clip with a play button when the phone blocks autoplay */
+.ex-demo-wrap {
+  position: relative;
+  display: block;
+}
+
+.ex-demo-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding-left: 3px;
+  color: #fff;
+  background: rgba(20, 20, 22, 0.72);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
