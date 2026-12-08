@@ -109,7 +109,7 @@ export function ExerciseActions({
 export function ExerciseSheet({
   exercise,
   planned,
-  kicker = '下一步',
+  kicker,
   highlightSetId,
   onClose,
   onPatch,

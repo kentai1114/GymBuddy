@@ -140,6 +140,7 @@ export function HomePage() {
         <ExerciseSheet
           exercise={openEx}
           planned={openPe}
+          kicker={`第 ${todaySession.exercises.indexOf(openPe) + 1} 個動作／共 ${todaySession.exercises.length} 個`}
           onClose={() => setOpenPeId(null)}
           onPatch={(setId, patch) => updateSet(todaySession.id, openPe.id, setId, patch)}
           onAddSet={() => addSet(todaySession.id, openPe.id)}

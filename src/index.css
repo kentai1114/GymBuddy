@@ -616,12 +616,6 @@ h3 {
   background: #111114;
   object-fit: cover;
   object-position: center;
-  opacity: 0;
-  transition: opacity 0.35s ease;
-}
-
-.ex-demo.ready {
-  opacity: 1;
 }
 
 .ex-demo.size-thumb {
