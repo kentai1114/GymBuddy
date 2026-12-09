@@ -794,7 +794,9 @@ function buildHistoryContext(
   const minutes = input?.minutes ?? TARGET_MINUTES
   const wanted = input?.focus?.length ? input.focus.join(', ') : '(let recovery decide)'
 
-  return `Profile: ${JSON.stringify(profile)}
+  // The name is not needed to plan a session, so it is not sent to the LLM.
+  const { name: _name, ...training } = profile
+  return `Profile: ${JSON.stringify(training)}
 Requested muscles: ${wanted}
 Available equipment: ${gearSummary(profile.equipment)}
 Requested duration minutes: ${minutes}
