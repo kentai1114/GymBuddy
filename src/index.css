@@ -544,6 +544,18 @@ h3 {
   grid-template-columns: repeat(3, 1fr);
 }
 
+/* Target muscles: five per row */
+.pick-grid.muscle-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.muscle-grid .pick-chip {
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 0.8rem;
+}
+
 .pick-chip {
   min-height: 42px;
   border-radius: 999px;
@@ -2063,4 +2075,68 @@ h3 {
   background: rgba(20, 20, 22, 0.72);
   backdrop-filter: blur(8px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Add / edit a past session */
+.record-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.1fr) 58px;
+  gap: 8px;
+}
+
+.record-fields label {
+  min-width: 0;
+}
+
+.record-fields .field-label {
+  margin-top: 0;
+}
+
+.record-fields .input {
+  min-width: 0;
+  padding: 10px 8px;
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
+.record-warn {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.record-hint {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+}
+
+.record-move {
+  background: var(--bg-card);
+  border-radius: 14px;
+  padding: 12px 12px 6px;
+}
+
+.record-move .set-field span {
+  background: var(--bg-card);
+}
+
+.set-row.removable {
+  grid-template-columns: 28px 1fr 1fr 28px;
+}
+
+.set-remove {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.set-remove:hover {
+  color: var(--danger);
+}
+
+.chip:disabled {
+  opacity: 0.4;
 }

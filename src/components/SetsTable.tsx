@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import type { PlannedExercise, PlannedSet } from '@/lib/types'
 import { displayLb, lbToKg } from '@/lib/units'
 
@@ -8,14 +8,18 @@ export function SetsTable({
   highlightSetId,
   onPatch,
   onAddSet,
+  onRemoveSet,
   onCurrentDuration,
 }: {
   pe: PlannedExercise
   highlightSetId?: string
   onPatch: (setId: string, patch: Partial<PlannedSet>) => void
   onAddSet?: () => void
+  /** Shows a remove button on each row while there is more than one set. */
+  onRemoveSet?: (setId: string) => void
   onCurrentDuration?: (sec: number) => void
 }) {
+  const canRemove = Boolean(onRemoveSet) && pe.sets.length > 1
   if (pe.kind === 'cardio') {
     const set = pe.sets[0]
     if (!set) return null
@@ -45,7 +49,7 @@ export function SetsTable({
   return (
     <div className="set-log">
       {pe.sets.map((set, i) => (
-        <div key={set.id} className={rowClass(set, highlightSetId)}>
+        <div key={set.id} className={`${rowClass(set, highlightSetId)}${canRemove ? ' removable' : ''}`}>
           <SetMark n={i + 1} state={markState(set, highlightSetId)} />
           {timed ? (
             <>
@@ -88,6 +92,16 @@ export function SetsTable({
                 onChange={(n) => onPatch(set.id, { targetWeight: n != null ? lbToKg(n) : undefined })}
               />
             </>
+          )}
+          {canRemove && (
+            <button
+              type="button"
+              className="set-remove"
+              aria-label={`刪除第 ${i + 1} 組`}
+              onClick={() => onRemoveSet?.(set.id)}
+            >
+              <X size={14} />
+            </button>
           )}
         </div>
       ))}

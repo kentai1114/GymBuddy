@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dumbbell, Play } from 'lucide-react'
-import { demoPosterUrl, demoVideoUrl } from '@/lib/demo-videos'
+import { demoFigureUrl, demoPosterUrl, demoVideoUrl } from '@/lib/demo-videos'
 
 export function ExerciseDemo({
   exerciseId,
@@ -10,6 +10,7 @@ export function ExerciseDemo({
   size?: 'thumb' | 'wide' | 'hero'
 }) {
   const src = demoVideoUrl(exerciseId)
+  const figure = demoFigureUrl(exerciseId)
   const poster = demoPosterUrl(exerciseId)
   const ref = useRef<HTMLVideoElement>(null)
   const [broken, setBroken] = useState(false)
@@ -80,6 +81,11 @@ export function ExerciseDemo({
         onError={() => setBroken(true)}
       />
     )
+  }
+
+  // Drawn figure: an animated SVG, so it loops without any video controls.
+  if (figure && !broken) {
+    return <img className={`ex-demo size-${size}`} src={figure} alt="" onError={() => setBroken(true)} />
   }
 
   if (!src || broken) {

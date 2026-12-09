@@ -67,19 +67,28 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
 
   useEffect(() => holdScreenAwake(), [])
 
+  const hiit = Boolean(current?.ex.hiit)
+
   useEffect(() => {
     if (restEndAt && restLeft <= 0) {
       signalDone()
       setRestEndAt(null)
+      // HIIT: the next interval starts as soon as the rest is over.
+      if (hiit) setHoldRunning(true)
     }
-  }, [restEndAt, restLeft])
+  }, [restEndAt, restLeft, hiit])
 
-  // Beep when a timed hold or cardio countdown reaches zero.
+  // Beep when a timed hold or cardio countdown reaches zero; a HIIT interval also
+  // finishes itself so the rest starts without a tap.
   const prevHold = useRef(holdLeft)
+  const autoFinish = useRef(false)
   useEffect(() => {
-    if (prevHold.current > 0 && holdLeft === 0) signalDone()
+    if (prevHold.current > 0 && holdLeft === 0) {
+      signalDone()
+      if (hiit) autoFinish.current = true
+    }
     prevHold.current = holdLeft
-  }, [holdLeft])
+  }, [holdLeft, hiit])
 
   useEffect(() => {
     if (!holdRunning || holdLeft <= 0) return
@@ -100,7 +109,10 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
     updateSet(session.id, current.ex.id, setId, patch)
   }
 
-  const skipRest = () => setRestEndAt(null)
+  const skipRest = () => {
+    setRestEndAt(null)
+    if (hiit) setHoldRunning(true)
+  }
 
   const onCompleteSet = () => {
     if (!current || resting) return
@@ -132,6 +144,12 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
     setNow(t)
     setRestEndAt(t + rest * 1000)
   }
+
+  useEffect(() => {
+    if (!autoFinish.current) return
+    autoFinish.current = false
+    onCompleteSet()
+  })
 
   const progress = sessionProgress(session)
   const holdTotal = current?.set.targetDurationSec ?? 45
@@ -242,7 +260,9 @@ export function WorkoutRunner({ session }: { session: WorkoutSession }) {
           <p className="eyebrow">休息</p>
           <strong>{formatSeconds(restLeft)}</strong>
           <p className="muted">
-            下一組 · {currentExercise.nameZh} · 第 {current.setIndex + 1} 組
+            {hiit
+              ? `下一段 · ${currentExercise.nameZh} · 第 ${current.setIndex + 1}/${current.ex.sets.length} 輪 · 自動開始`
+              : `下一組 · ${currentExercise.nameZh} · 第 ${current.setIndex + 1} 組`}
           </p>
           <button type="button" className="btn btn-ghost" onClick={skipRest}>
             <SkipForward size={16} /> 跳過休息

@@ -8,5 +8,8 @@ Exercise demo sources
    in yuhonas/free-exercise-db, released under the Unlicense (public domain).
    https://github.com/yuhonas/free-exercise-db
 
+3. public/demos/figures/*.svg (and their posters) are stick figures drawn for this app by
+   scripts/make_figure_demos.py, for moves neither set covers (jumping jack, high knees).
+
 openGym's exercise animations are not used: they are (c) Gym visual and licensed
 for use inside openGym only.

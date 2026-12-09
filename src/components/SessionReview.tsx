@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { getExercise } from '@/data/exercises'
 import { MuscleMap } from '@/components/MuscleMap'
 import { sessionKcal, sessionMinutes, sessionVolumeKg } from '@/lib/stats'
-import { formatMinutes, muscleLabel } from '@/lib/utils'
+import { formatDate, formatMinutes, muscleLabel } from '@/lib/utils'
 import { formatVolumeLb } from '@/lib/units'
 import type { WorkoutSession } from '@/lib/types'
 
@@ -11,12 +11,17 @@ export function SessionReview({
   session,
   bodyWeightKg,
   nested = false,
+  showDate = false,
   onDelete,
+  onEdit,
 }: {
   session: WorkoutSession
   bodyWeightKg: number
   nested?: boolean
+  /** Show the date before the length (in lists that span several days). */
+  showDate?: boolean
   onDelete?: () => void
+  onEdit?: () => void
 }) {
   const [confirm, setConfirm] = useState(false)
   const minutes = sessionMinutes(session)
@@ -37,9 +42,16 @@ export function SessionReview({
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3>{muscleLabel(session.focus) || session.title}</h3>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.78rem' }}>
+            {showDate && `${formatDate(session.date)} · `}
             {formatMinutes(minutes)}
+            {session.source === 'manual' && ' · 手動紀錄'}
           </p>
         </div>
+        {onEdit && !confirm && (
+          <button type="button" className="chip" onClick={onEdit} aria-label="編輯紀錄">
+            <Pencil size={14} />
+          </button>
+        )}
         {onDelete && (
           confirm ? (
             <button type="button" className="chip session-delete" onClick={onDelete}>

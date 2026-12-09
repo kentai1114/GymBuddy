@@ -65,6 +65,8 @@ function sessionStimulus(session: WorkoutSession, bodyKg: number): Partial<Recor
         const perHand = ex.equipment === 'dumbbell' || ex.equipment === 'kettlebell'
         const heavy = w != null ? Math.min(1, w / (bodyKg * (perHand ? 0.3 : 0.8))) : 0.4
         load = 0.8 + 0.4 * heavy
+        // A 40-second HIIT interval is light work for the muscle compared with a hard set.
+        if (pe.hiit) load *= 0.5
       }
       if (ex.muscle === 'full_body') FULL_BODY.forEach((m) => add(m, load * 0.6))
       else if (ex.muscle === 'cardio') add('legs', load)
