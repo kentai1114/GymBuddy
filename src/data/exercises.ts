@@ -2423,7 +2423,7 @@ export const EXERCISES: Exercise[] = [
     defaultReps: 10,
     defaultRestSec: 75,
   },
-  // Demos for these two are drawn figures (public/demos/figures), not clips.
+  // Demo clips for these two are from Pexels (see public/demos/SOURCE.txt).
   {
     id: 'jumping-jack',
     name: 'Jumping Jack',

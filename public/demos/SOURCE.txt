@@ -8,8 +8,15 @@ Exercise demo sources
    in yuhonas/free-exercise-db, released under the Unlicense (public domain).
    https://github.com/yuhonas/free-exercise-db
 
-3. public/demos/figures/*.svg (and their posters) are stick figures drawn for this app by
-   scripts/make_figure_demos.py, for moves neither set covers (jumping jack, high knees).
+3. jumping-jacks.mp4 and high-knees.mp4 are trimmed, resized and silenced cuts of Pexels
+   videos, used under the Pexels License (free to use and modify, no attribution required;
+   not public domain). Neither set above has these moves.
+   https://www.pexels.com/license/
+   - jumping-jacks.mp4: "Women Doing Jumping Jacks" by RDNE Stock project
+     https://www.pexels.com/video/women-doing-jumping-jacks-8402086/
+   - high-knees.mp4: "Woman Doing High Knees Exercise" by olia danilevich
+     https://www.pexels.com/video/woman-doing-high-knees-exercise-5025964/
+     (portrait video, placed in the middle of a blurred copy of itself to fill 16:9)
 
 openGym's exercise animations are not used: they are (c) Gym visual and licensed
 for use inside openGym only.

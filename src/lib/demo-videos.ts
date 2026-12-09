@@ -1,6 +1,6 @@
 /**
  * Exercise demo clips. Files live in public/demos (see public/demos/SOURCE.txt).
- * Every exercise in the catalogue has a clip, or a drawn figure when no free clip exists.
+ * Every exercise in the catalogue has a clip.
  *
  * Note: openGym's exercise animations are licensed by Gym visual for openGym
  * only, so none of them are used here.
@@ -49,6 +49,10 @@ const DEMO_SLUG: Record<string, string> = {
   'nordic-curl': 'nordic-hamstring-curl',
   'sit-up': 'sit-up',
   'cable-chop': 'tall-kneeling-cable-chop',
+
+  // From Pexels (Pexels License, not CC0): neither public-domain set has these moves.
+  'jumping-jack': 'jumping-jacks',
+  'high-knees': 'high-knees',
 }
 
 /**
@@ -157,16 +161,6 @@ const STILL_SLUG: Record<string, string> = {
   'stair-climber': 'stair-climber',
   'star-jump': 'star-jump',
   'kb-thruster': 'kb-thruster',
-}
-
-/**
- * Moves with no free clip: looping stick figures drawn by scripts/make_figure_demos.py
- * (public/demos/figures/<exercise id>.svg).
- */
-const FIGURES = new Set(['jumping-jack', 'high-knees'])
-
-export function demoFigureUrl(exerciseId: string): string | undefined {
-  return FIGURES.has(exerciseId) ? `${import.meta.env.BASE_URL}demos/figures/${exerciseId}.svg` : undefined
 }
 
 export function demoVideoUrl(exerciseId: string): string | undefined {
