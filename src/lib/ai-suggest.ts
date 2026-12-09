@@ -15,6 +15,7 @@ import { hasLlmConfigured, resolveLlm } from './settings'
 import { TARGET_MINUTES } from './stats'
 import { ALL_GEAR, canDo, gearSummary } from './gear'
 import { RECOVERY_MUSCLES, STATUS_LABEL, computeRecovery, recoveryPercent, type RecoveryMap } from './recovery'
+import { HIIT_REST_SEC, HIIT_WORK_SEC, NOT_FOR_COOL_DOWN, easyCardio, hiitCandidates, hiitPlanned } from './hiit'
 
 const VALID_MUSCLES = new Set<MuscleGroup>([
   'chest',
@@ -25,6 +26,7 @@ const VALID_MUSCLES = new Set<MuscleGroup>([
   'core',
   'cardio',
   'full_body',
+  'hiit',
 ])
 
 type FocusPlan = {
@@ -122,6 +124,7 @@ function scaleSets(ex: Exercise, minutes: number, override?: number): number {
   if (minutes >= 150) sets += 1
   else if (minutes >= 120) sets += 1
   else if (minutes >= 90 && sets >= 4) sets += 1
+  else if (minutes <= 30) sets = Math.min(sets, 3)
   else if (minutes <= 45 && sets >= 4) sets -= 1
   return Math.max(2, sets)
 }
@@ -266,10 +269,11 @@ function resolveFocus(focus: MuscleGroup[]): MuscleGroup[] {
   if (focus.includes('full_body')) {
     return ['chest', 'back', 'shoulders', 'arms', 'legs', 'core']
   }
-  return focus.filter((m) => VALID_MUSCLES.has(m))
+  return focus.filter((m) => VALID_MUSCLES.has(m) && m !== 'hiit')
 }
 
 export function targetExerciseCount(minutes: number): number {
+  if (minutes <= 30) return 3
   if (minutes <= 45) return 4
   if (minutes <= 60) return 5
   if (minutes <= 90) return 8
@@ -496,11 +500,191 @@ function buildCustomPlan(
   return { session, reason, recoveryNotes: recoveryNotes(rec), source: 'heuristic' }
 }
 
+type LlmMove = {
+  exerciseId?: string
+  sets?: number
+  reps?: number
+  restSec?: number
+  weight?: number
+  durationSec?: number
+}
+
+/** Moves an LLM chose for a HIIT plan. The app still sets rounds, timing, warm-up and cool-down. */
+type HiitPicks = {
+  strength?: LlmMove[]
+  hiit?: string[]
+}
+
+const HIIT_FINISHER_MOVES = 3
+
+/** Rounds of each move in a HIIT-only session. */
+function hiitRounds(minutes: number): number {
+  return minutes <= 60 ? 4 : 5
+}
+
+/**
+ * Number of HIIT stations in a HIIT-only session: each round takes a minute, and
+ * 5 minutes of warm-up plus at least 3 of cool-down have to fit around them.
+ */
+function hiitStationCount(minutes: number): number {
+  return Math.max(3, Math.min(minutes <= 45 ? 8 : 10, Math.floor((minutes - 8) / hiitRounds(minutes))))
+}
+
+/** Rounds of each move in a HIIT finisher after strength work. */
+function hiitFinisherRounds(minutes: number): number {
+  return minutes <= 30 ? 2 : 3
+}
+
+/** Time left for the strength part when HIIT is added as a finisher. */
+function strengthMinutesBeforeHiit(minutes: number): number {
+  return minutes <= 30 ? minutes - HIIT_FINISHER_MOVES * hiitFinisherRounds(minutes) : Math.max(30, minutes - 15)
+}
+
+/**
+ * Keep the picked HIIT moves the user can do (in the picked order), fill up from the
+ * pool, then swap moves from the replaced plan so at least half are new.
+ */
+function settleHiitMoves(
+  picked: readonly string[],
+  candidates: Exercise[],
+  count: number,
+  avoid: readonly string[],
+): Exercise[] {
+  const allowed = new Map(candidates.map((e) => [e.id, e]))
+  const out: Exercise[] = []
+  for (const id of picked) {
+    const ex = allowed.get(id)
+    if (ex && !out.includes(ex)) out.push(ex)
+  }
+  for (const ex of candidates) if (out.length < count && !out.includes(ex)) out.push(ex)
+  out.splice(count)
+  if (avoid.length) {
+    const maxRepeat = Math.floor(out.length / 2)
+    const repeats = () => out.filter((e) => avoid.includes(e.id)).length
+    for (let i = out.length - 1; i >= 0 && repeats() > maxRepeat; i -= 1) {
+      if (!avoid.includes(out[i].id)) continue
+      const fresh = candidates.find((e) => !avoid.includes(e.id) && !out.includes(e))
+      if (fresh) out[i] = fresh
+    }
+  }
+  return out
+}
+
+/**
+ * HIIT on its own: easy warm-up, then stations of 40 s work / 20 s rest (all rounds
+ * of one move before the next), then an easy cool-down for whatever time is left.
+ * With other muscles picked: a shorter strength plan for those plus a 3-move HIIT finisher.
+ * `picks` carries an LLM's choice of moves; without it the app picks them.
+ */
+function buildHiitPlan(
+  sessions: WorkoutSession[],
+  profile: UserProfile,
+  input: SuggestInput,
+  picks?: HiitPicks,
+): SuggestionResult {
+  const minutes = input.minutes && input.minutes > 0 ? input.minutes : TARGET_MINUTES
+  const gear = profile.equipment
+  const avoid = input.avoid ?? []
+  const recent = input.recent ?? []
+  const others = (input.focus ?? []).filter((m) => m !== 'hiit' && VALID_MUSCLES.has(m))
+  const rec = recoveryFor(sessions, profile, input)
+  const interval = `每個動作做 ${HIIT_WORK_SEC} 秒、歇 ${HIIT_REST_SEC} 秒`
+
+  let exercises: PlannedExercise[]
+  let title: string
+  let goal: string
+  let reason: string
+
+  if (others.length) {
+    const strengthMinutes = strengthMinutesBeforeHiit(minutes)
+    const llmStrength = (picks?.strength ?? []).filter((e): e is LlmMove & { exerciseId: string } => {
+      const ex = typeof e?.exerciseId === 'string' ? getExercise(e.exerciseId) : undefined
+      return Boolean(ex && canDo(ex, gear))
+    })
+    const llmIds = [...new Set(llmStrength.map((e) => e.exerciseId))].slice(0, targetExerciseCount(strengthMinutes) + 2)
+    const strengthIds = enforceVariety(
+      llmIds.length >= 2 ? llmIds : pickExerciseIds(others, strengthMinutes, gear, avoid, recent),
+      avoid,
+      gear,
+      others,
+      recent,
+    )
+    const finisher = settleHiitMoves(
+      picks?.hiit ?? [],
+      hiitCandidates(gear, avoid, recent, strengthIds),
+      HIIT_FINISHER_MOVES,
+      avoid,
+    )
+    const rounds = hiitFinisherRounds(minutes)
+    const details = llmStrength.filter((e) => strengthIds.includes(e.exerciseId))
+    exercises = [
+      ...buildPlannedExercises(strengthIds, sessions, profile, details.length ? details : undefined, minutes),
+      ...finisher.map((e) => hiitPlanned(e.id, rounds, profile)),
+    ]
+    title = `${planTitle(others, minutes)} + HIIT`
+    goal = `先做${others.map((m) => MUSCLE_LABELS[m]).join('、')}，最後 ${finisher.length} 個 HIIT 動作收尾：${interval}，每個 ${rounds} 輪。`
+    reason = [
+      `你揀咗${others.map((m) => MUSCLE_LABELS[m]).join('、')}加 HIIT，時長 ${formatMinutes(minutes)}。`,
+      'HIIT 放最尾，唔會搶走重量訓練嘅力。計時會自己跑，夠鐘自動轉休息。',
+      freshnessWarning(rec, others),
+      gearNote(profile, strengthIds.length, strengthMinutes),
+      weightNote(sessions, { exercises } as WorkoutSession, profile),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  } else {
+    const warm = easyCardio(gear)
+    const pool = hiitCandidates(gear, avoid, recent, warm ? [warm.id] : [])
+    const moves = settleHiitMoves(picks?.hiit ?? [], pool, hiitStationCount(minutes), avoid)
+    const rounds = hiitRounds(minutes)
+    const blockMin = moves.length * rounds // 1 minute per round (work + rest)
+    // Cool-down: easy cardio, a different machine from the warm-up when there is one.
+    const cool =
+      easyCardio(gear, [...NOT_FOR_COOL_DOWN, ...(warm ? [warm.id] : [])]) ?? easyCardio(gear, NOT_FOR_COOL_DOWN)
+    const coolMin = minutes - 5 - blockMin
+    exercises = [
+      ...(warm ? buildPlannedExercises([warm.id], sessions, profile, [{ exerciseId: warm.id, durationSec: 300 }]) : []),
+      ...moves.map((e) => hiitPlanned(e.id, rounds, profile)),
+      ...(cool && coolMin >= 3
+        ? buildPlannedExercises([cool.id], sessions, profile, [{ exerciseId: cool.id, durationSec: Math.max(300, coolMin * 60) }])
+        : []),
+    ]
+    title = minutes >= 90 ? `${formatMinutes(minutes)} HIIT` : 'HIIT 間歇訓練'
+    goal = `${warm ? '熱身 5 分鐘，' : ''}${moves.length} 個動作，${interval}，每個 ${rounds} 輪先轉下一個${cool && coolMin >= 3 ? '，最後慢慢緩和' : ''}。`
+    const varied = avoid.length ? moves.filter((e) => !avoid.includes(e.id)).length : 0
+    reason = [
+      `HIIT ${formatMinutes(minutes)}：間歇約 ${blockMin} 分鐘。計時會自己跑，夠鐘自動轉休息，休息完自動開始下一段。`,
+      avoid.length ? `同上一套比，換咗 ${varied}／${moves.length} 個動作。` : '',
+      minutes >= 90 ? 'HIIT 做太耐效果會跌，所以多出嚟嘅時間用嚟做低強度有氧。' : '',
+      moves.length < 6 ? `你嘅器材得 ${moves.length} 個適合 HIIT 嘅動作，可以喺「有咩器材」加多啲。` : '',
+      '跳唔到嘅動作可以撳「換動作」，或者放慢節奏照做。',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+
+  const session: WorkoutSession = {
+    id: uid('ws'),
+    date: localDateKey(),
+    title,
+    focus: [...others, 'hiit'],
+    goal,
+    estimatedMinutes: minutes,
+    exercises,
+    status: 'planned',
+    source: 'ai',
+  }
+  return { session, reason, recoveryNotes: recoveryNotes(rec), source: 'heuristic' }
+}
+
 export function suggestWorkoutHeuristic(
   sessions: WorkoutSession[],
   profile: UserProfile,
   input?: SuggestInput,
 ): SuggestionResult {
+  if (input?.focus?.includes('hiit')) {
+    return buildHiitPlan(sessions, profile, input)
+  }
   if (input?.focus?.length) {
     return buildCustomPlan(sessions, profile, {
       focus: input.focus,
@@ -582,13 +766,14 @@ function buildHistoryContext(
   sessions: WorkoutSession[],
   profile: UserProfile,
   input?: SuggestInput,
+  opts: { targetCount?: number; catalog?: boolean } = {},
 ): string {
   const recent = [...sessions]
     .filter((s) => s.status === 'completed' && s.completedAt)
     .sort((a, b) => (b.completedAt! > a.completedAt! ? 1 : -1))
     .slice(0, 8)
 
-  const catalog = EXERCISES.filter((e) => canDo(e, profile.equipment)).map((e) => {
+  const catalog = (opts.catalog === false ? [] : EXERCISES.filter((e) => canDo(e, profile.equipment))).map((e) => {
     const start = suggestStartWeight(e, profile)
     const load = start != null ? `start ${start}kg` : 'bodyweight'
     return `${e.id} | ${e.nameZh} | ${e.muscle} | ${e.kind} | ${e.equipment} | ${load}`
@@ -615,13 +800,17 @@ Available equipment: ${gearSummary(profile.equipment)}
 Requested duration minutes: ${minutes}
 Plan being replaced (at least half of the new exercises must be different): ${input?.avoid?.length ? input.avoid.join(', ') : '(none)'}
 Used in the last few plans (prefer other moves when they fit): ${input?.recent?.length ? input.recent.join(', ') : '(none)'}
-Target exercise count: ${targetExerciseCount(minutes)}
+Target exercise count: ${opts.targetCount ?? targetExerciseCount(minutes)}
 Recovery notes:
 ${recoveryNotes(recoveryFor(sessions, profile, input)).join('\n')}
 Recent workouts:
-${history || '(none)'}
+${history || '(none)'}${
+    catalog
+      ? `
 Exercise catalog (use ONLY these exerciseId values):
 ${catalog}`
+      : ''
+  }`
 }
 
 type LlmPlan = {
@@ -630,14 +819,103 @@ type LlmPlan = {
   goal?: string
   estimatedMinutes?: number
   reason?: string
-  exercises?: Array<{
-    exerciseId?: string
-    sets?: number
-    reps?: number
-    restSec?: number
-    weight?: number
-    durationSec?: number
-  }>
+  exercises?: LlmMove[]
+}
+
+type LlmHiitPlan = {
+  title?: string
+  reason?: string
+  hiitExercises?: unknown[]
+  strengthExercises?: LlmMove[]
+}
+
+function llmModelName(): string | undefined {
+  const llm = resolveLlm()
+  return llm.kind === 'local' ? undefined : llm.model
+}
+
+function llmFailed(fallback: SuggestionResult, err: unknown): SuggestionResult {
+  const msg = err instanceof Error ? err.message : 'LLM 失敗'
+  return {
+    ...fallback,
+    reason: `${fallback.reason}\n\n（LLM 不可用：${msg}，已回退本地建議）`,
+  }
+}
+
+/**
+ * HIIT with an LLM: it chooses and orders the moves (and the strength part when other
+ * muscles are picked). The app keeps the interval format, rounds, warm-up and cool-down,
+ * and drops any move the user's gear can't do.
+ */
+async function suggestHiitWithLlm(
+  sessions: WorkoutSession[],
+  profile: UserProfile,
+  input: SuggestInput,
+  fallback: SuggestionResult,
+): Promise<SuggestionResult> {
+  const minutes = input.minutes && input.minutes > 0 ? input.minutes : TARGET_MINUTES
+  const others = (input.focus ?? []).filter((m) => m !== 'hiit' && VALID_MUSCLES.has(m))
+  const pool = hiitCandidates(profile.equipment)
+  const hiitCount = Math.min(pool.length, others.length ? HIIT_FINISHER_MOVES : hiitStationCount(minutes))
+  const strengthCount = targetExerciseCount(strengthMinutesBeforeHiit(minutes))
+  const hiitList = pool.map((e) => `${e.id} | ${e.nameZh} | ${e.muscle} | ${e.equipment}`).join('\n')
+
+  const strengthRules = others.length
+    ? `
+- strengthExercises: about ${strengthCount} moves for ${others.join(', ')} from the Exercise catalog, done BEFORE the HIIT finisher. Compounds first. 3-4 sets, rest 60-120s.
+- ALWAYS set weight (kg) for strength moves whose equipment is barbell, dumbbell, cable, machine or kettlebell. Use the catalog "start Xkg" reference, or beat it when history shows they already lift more. Dumbbell and kettlebell weights are per hand.
+- For kind=timed use durationSec, never reps.`
+    : ''
+
+  const content = await chatCompletion({
+    json: true,
+    maxTokens: others.length ? 1600 : 900,
+    messages: [
+      {
+        role: 'system',
+        content: `You are GymBuddy. Choose the moves for ONE ${others.length ? 'strength session with a HIIT finisher' : 'HIIT session'}.
+The app sets the HIIT timing itself (${HIIT_WORK_SEC}s work / ${HIIT_REST_SEC}s rest, all rounds of one move before the next${others.length ? '' : ', plus an easy warm-up and cool-down'}), so give NO sets, reps or times for HIIT moves.
+Return ONLY a JSON object with keys:
+title (short Cantonese, must contain "HIIT"), reason (short Cantonese: why these moves and this order),
+hiitExercises (array of exerciseId strings, in the order to do them)${others.length ? ',\nstrengthExercises (array of {exerciseId, sets?, reps?, restSec?, weight?, durationSec?})' : ''}.
+Rules:
+- hiitExercises: exactly ${hiitCount} ids, ONLY from the HIIT move list, no repeats.
+- Order HIIT moves so back-to-back moves work different areas (legs, upper body, core, cardio), and avoid two high-impact jumping moves in a row when possible.
+- Lean on recovered areas: if legs are tired, favour upper body, core and machine cardio.
+- If a plan is being replaced, at least half of hiitExercises must NOT appear in it. Prefer moves not used in the last few plans.${strengthRules}
+- Keep JSON valid.`,
+      },
+      {
+        role: 'user',
+        content: `Design today's session.\n\n${buildHistoryContext(sessions, profile, input, {
+          targetCount: others.length ? strengthCount + hiitCount : hiitCount,
+          catalog: others.length > 0,
+        })}\nHIIT move list (use ONLY these for hiitExercises):\n${hiitList}`,
+      },
+    ],
+  })
+
+  const parsed = extractJsonObject(content) as LlmHiitPlan
+  const hiitIds = (Array.isArray(parsed.hiitExercises) ? parsed.hiitExercises : [])
+    .map((x) => (typeof x === 'string' ? x : (x as LlmMove | null)?.exerciseId))
+    .filter((id): id is string => typeof id === 'string' && pool.some((e) => e.id === id))
+
+  if (hiitIds.length < Math.min(3, hiitCount)) {
+    return { ...fallback, reason: `${fallback.reason}（LLM 回傳唔完整，已用本地建議）` }
+  }
+
+  const result = buildHiitPlan(sessions, profile, input, {
+    hiit: hiitIds,
+    strength: others.length && Array.isArray(parsed.strengthExercises) ? parsed.strengthExercises : undefined,
+  })
+  const title = typeof parsed.title === 'string' ? parsed.title.trim() : ''
+  return {
+    ...result,
+    session: { ...result.session, title: /hiit/i.test(title) ? title : result.session.title },
+    reason: [typeof parsed.reason === 'string' ? parsed.reason.trim() : '', result.reason].filter(Boolean).join(' '),
+    source: 'llm',
+    model: llmModelName(),
+  }
 }
 
 export async function suggestWorkoutWithLlm(
@@ -650,6 +928,13 @@ export async function suggestWorkoutWithLlm(
   }
 
   const fallback = suggestWorkoutHeuristic(sessions, profile, input)
+  if (input?.focus?.includes('hiit')) {
+    try {
+      return await suggestHiitWithLlm(sessions, profile, input, fallback)
+    } catch (err) {
+      return llmFailed(fallback, err)
+    }
+  }
   const minutes = input?.minutes ?? TARGET_MINUTES
   const count = targetExerciseCount(minutes)
 
@@ -725,14 +1010,9 @@ Rules:
         finalIds,
         sessions,
         profile,
-        parsed.exercises?.filter((e) => e.exerciseId && finalIds.includes(e.exerciseId)) as Array<{
-          exerciseId: string
-          sets?: number
-          reps?: number
-          restSec?: number
-          weight?: number
-          durationSec?: number
-        }>,
+        parsed.exercises?.filter(
+          (e): e is LlmMove & { exerciseId: string } => Boolean(e.exerciseId && finalIds.includes(e.exerciseId)),
+        ),
         minutes,
       ),
       status: 'planned',
@@ -750,16 +1030,9 @@ Rules:
         .join(' '),
       recoveryNotes: fallback.recoveryNotes,
       source: 'llm',
-      model: (() => {
-        const llm = resolveLlm()
-        return llm.kind === 'local' ? undefined : llm.model
-      })(),
+      model: llmModelName(),
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'LLM 失敗'
-    return {
-      ...fallback,
-      reason: `${fallback.reason}\n\n（LLM 不可用：${msg}，已回退本地建議）`,
-    }
+    return llmFailed(fallback, err)
   }
 }

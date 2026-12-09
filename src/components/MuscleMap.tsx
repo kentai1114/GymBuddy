@@ -4,7 +4,7 @@ import type { MuscleGroup } from '@/lib/types'
 export function MuscleMap({ muscle }: { muscle: MuscleGroup }) {
   const back = muscle === 'back'
   const on = (hit: MuscleGroup[]) =>
-    muscle === 'full_body' || muscle === 'cardio' || hit.includes(muscle)
+    muscle === 'full_body' || muscle === 'cardio' || muscle === 'hiit' || hit.includes(muscle)
 
   return (
     <svg className="muscle-map" viewBox="0 0 32 40" aria-hidden>

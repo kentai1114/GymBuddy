@@ -12,12 +12,14 @@ import {
   subDays,
 } from 'date-fns'
 import { zhTW } from 'date-fns/locale'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useWorkout } from '@/context/WorkoutContext'
 import { AppHeader } from '@/components/Layout'
 import { SessionReview } from '@/components/SessionReview'
 import { RecoveryStrip } from '@/components/RecoveryStrip'
+import { RecordEditor } from '@/components/RecordEditor'
 import { summarizeSessions } from '@/lib/stats'
+import type { WorkoutSession } from '@/lib/types'
 import { formatMinutes, localDateKey, sessionsOnDay } from '@/lib/utils'
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
@@ -27,6 +29,8 @@ export function HistoryPage() {
   const [cursor, setCursor] = useState(() => startOfMonth(new Date()))
   const [selected, setSelected] = useState(() => new Date())
   const [showMonth, setShowMonth] = useState(false)
+  /** Record editor: 'new' adds a session on the selected day. */
+  const [editing, setEditing] = useState<WorkoutSession | 'new' | null>(null)
 
   const completed = useMemo(
     () => state.sessions.filter((s) => s.status === 'completed'),
@@ -52,6 +56,7 @@ export function HistoryPage() {
 
   const stats = summarizeSessions(weekSessions, state.profile)
   const daySessions = sessionsOnDay(completed, selected)
+  const selectedFuture = localDateKey(selected) > localDateKey()
   const weekGoal = weeklyGoal(completed, state.profile.daysPerWeek)
   const streak = dayStreak(completed)
 
@@ -173,29 +178,60 @@ export function HistoryPage() {
         </div>
       </section>
 
-      <h2 className="section-title" style={{ marginTop: 4 }}>
-        過往訓練
-      </h2>
-      {daySessions.length > 0 ? (
-        daySessions.map((session) => (
-          <SessionReview
-            key={session.id}
-            session={session}
-            bodyWeightKg={state.profile.bodyWeightKg}
-            onDelete={() => deleteSession(session.id)}
-          />
-        ))
-      ) : (
-        past.slice(0, 8).map((session) => (
-          <SessionReview
-            key={session.id}
-            session={session}
-            bodyWeightKg={state.profile.bodyWeightKg}
-            onDelete={() => deleteSession(session.id)}
-          />
-        ))
+      <div className="row space-between" style={{ marginTop: 4 }}>
+        <h2 className="section-title" style={{ margin: 0 }}>
+          {format(selected, 'M月d日 EEE', { locale: zhTW })}
+        </h2>
+        <button
+          type="button"
+          className="chip accent"
+          disabled={selectedFuture}
+          onClick={() => setEditing('new')}
+        >
+          <Plus size={14} />
+          補紀錄
+        </button>
+      </div>
+      {daySessions.map((session) => (
+        <SessionReview
+          key={session.id}
+          session={session}
+          bodyWeightKg={state.profile.bodyWeightKg}
+          onEdit={() => setEditing(session)}
+          onDelete={() => deleteSession(session.id)}
+        />
+      ))}
+      {!daySessions.length && (
+        <p className="muted" style={{ margin: 0 }}>
+          {selectedFuture ? '未到呢日。' : '呢日冇紀錄。去咗 gym 但冇記？撳「補紀錄」加返。'}
+        </p>
       )}
-      {!completed.length && <p className="muted">未有訓練紀錄。</p>}
+
+      {!daySessions.length && past.length > 0 && (
+        <>
+          <h2 className="section-title" style={{ marginTop: 8 }}>
+            最近訓練
+          </h2>
+          {past.slice(0, 8).map((session) => (
+            <SessionReview
+              key={session.id}
+              session={session}
+              bodyWeightKg={state.profile.bodyWeightKg}
+              showDate
+              onEdit={() => setEditing(session)}
+              onDelete={() => deleteSession(session.id)}
+            />
+          ))}
+        </>
+      )}
+
+      {editing && (
+        <RecordEditor
+          initial={editing === 'new' ? undefined : editing}
+          day={selected}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   )
 }

@@ -38,7 +38,7 @@ export function SuggestForm({
 
       <section className="panel">
         <h3 className="section-title">目標肌群</h3>
-        <div className={`pick-grid${recovery ? ' with-pct' : ''}`}>
+        <div className={`pick-grid muscle-grid${recovery ? ' with-pct' : ''}`}>
           {PICKABLE_MUSCLES.map((muscle) => {
             const r =
               recovery && (RECOVERY_MUSCLES as string[]).includes(muscle)

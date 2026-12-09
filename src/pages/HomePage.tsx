@@ -204,7 +204,13 @@ function UpNext({
           </button>
         </div>
         <p className="muted plan-meta">
-          {session.exercises.length} 個動作 · {muscles.size || session.focus.length} 個肌群 ·{' '}
+          {session.exercises.length} 個動作 ·{' '}
+          {muscles.has('hiit')
+            ? muscles.size > 1
+              ? `${muscles.size - 1} 個肌群 + HIIT`
+              : 'HIIT'
+            : `${muscles.size || session.focus.length} 個肌群`}{' '}
+          ·{' '}
           <span className="plan-pill-wrap inline">
             <button type="button" className="plan-meta-dur" onClick={() => setDurOpen((v) => !v)}>
               {minutesLabel(session.estimatedMinutes)}

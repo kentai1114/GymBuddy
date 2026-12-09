@@ -23,6 +23,7 @@ import { buildPlannedExercises, suggestWorkoutWithLlm } from '@/lib/ai-suggest'
 import { finishStats } from '@/lib/stats'
 import { localDateKey, uid } from '@/lib/utils'
 import { normalizeProfile } from '@/lib/seed'
+import { hiitPlanned } from '@/lib/hiit'
 
 interface WorkoutContextValue {
   state: AppState
@@ -57,6 +58,8 @@ interface WorkoutContextValue {
   ) => void
   finishSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => void
+  /** Add or replace a finished session typed in by hand (e.g. a past gym day). */
+  saveRecord: (session: WorkoutSession) => void
   recovery: RecoveryMap
   /** Set how a muscle feels now (0–100), or null to go back to the estimate. */
   adjustRecovery: (muscle: RecoveryMuscle, percent: number | null) => void
@@ -161,11 +164,10 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
 
   const replaceExercise = useCallback((sessionId: string, plannedId: string, newExerciseId: string) => {
     setState((prev) => {
-      const built = buildPlannedExercises(
-        [newExerciseId],
-        prev.sessions,
-        prev.profile,
-      )[0]
+      const build = (old: PlannedExercise) =>
+        old.hiit
+          ? hiitPlanned(newExerciseId, old.sets.length, prev.profile)
+          : buildPlannedExercises([newExerciseId], prev.sessions, prev.profile)[0]
       return {
         ...prev,
         sessions: prev.sessions.map((s) => {
@@ -173,7 +175,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
           return {
             ...s,
             exercises: s.exercises.map((e) =>
-              e.id === plannedId ? { ...built, id: e.id } : e,
+              e.id === plannedId ? { ...build(e), id: e.id } : e,
             ),
           }
         }),
@@ -185,13 +187,20 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     setState((prev) => {
       const session = prev.sessions.find((s) => s.id === sessionId)
       if (!session) return prev
-      const built = buildPlannedExercises(
-        [exerciseId],
-        prev.sessions,
-        prev.profile,
-        undefined,
-        session.estimatedMinutes,
-      )[0]
+      // In a HIIT-only session, added moves become intervals too.
+      const hiitRounds =
+        session.focus.length === 1 && session.focus[0] === 'hiit'
+          ? session.exercises.find((e) => e.hiit)?.sets.length
+          : undefined
+      const built = hiitRounds
+        ? hiitPlanned(exerciseId, hiitRounds, prev.profile)
+        : buildPlannedExercises(
+            [exerciseId],
+            prev.sessions,
+            prev.profile,
+            undefined,
+            session.estimatedMinutes,
+          )[0]
       return {
         ...prev,
         sessions: prev.sessions.map((s) =>
@@ -337,6 +346,18 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
+  const saveRecord = useCallback((session: WorkoutSession) => {
+    setState((prev) => {
+      const exists = prev.sessions.some((s) => s.id === session.id)
+      return {
+        ...prev,
+        sessions: exists
+          ? prev.sessions.map((s) => (s.id === session.id ? session : s))
+          : [...prev.sessions, session],
+      }
+    })
+  }, [])
+
   // Recomputed when history or manual settings change; also ticks every 10 minutes.
   const [clock, setClock] = useState(() => Date.now())
   useEffect(() => {
@@ -377,6 +398,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     completeSet,
     finishSession,
     deleteSession,
+    saveRecord,
     recovery,
     adjustRecovery,
   }

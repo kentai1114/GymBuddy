@@ -42,6 +42,12 @@ export function prescriptionText(pe: PlannedExercise): string {
   if (pe.kind === 'cardio') {
     return `${Math.round((pe.sets[0]?.targetDurationSec ?? 300) / 60)} 分鐘`
   }
+  if (pe.hiit) {
+    const load = pe.sets[0]?.targetWeight
+    return `${pe.sets.length} 輪 · ${pe.sets[0]?.targetDurationSec ?? 40} 秒做 ${pe.restSec} 秒歇${
+      load != null ? ` · ${formatLb(load)}` : ''
+    }`
+  }
   if (pe.kind === 'timed') {
     const load = pe.sets[0]?.targetWeight
     return `${pe.sets.length} 組 · ${pe.sets[0]?.targetDurationSec ?? 45} 秒${

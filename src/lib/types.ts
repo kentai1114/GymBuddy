@@ -7,6 +7,8 @@ export type MuscleGroup =
   | 'core'
   | 'cardio'
   | 'full_body'
+  /** Interval session type (40s on / 20s off), not a muscle. */
+  | 'hiit'
 
 export type Equipment =
   | 'barbell'
@@ -66,6 +68,8 @@ export interface PlannedExercise {
   sets: PlannedSet[]
   restSec: number
   notes?: string
+  /** HIIT interval: the timer runs by itself and the set finishes when it hits zero. */
+  hiit?: boolean
 }
 
 export interface WorkoutSession {

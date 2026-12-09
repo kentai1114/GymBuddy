@@ -2,7 +2,7 @@ import { differenceInMinutes, parseISO } from 'date-fns'
 import type { UserProfile, WorkoutSession } from './types'
 
 export const TARGET_MINUTES = 60
-export const DEFAULT_BODY_KG = 75
+export const DEFAULT_BODY_KG = 50
 
 export function sessionVolumeKg(session: WorkoutSession): number {
   return session.exercises.reduce((sum, exercise) => {
@@ -34,13 +34,17 @@ export function estimateKcal(
   session: WorkoutSession,
   bodyWeightKg = DEFAULT_BODY_KG,
 ): number {
+  const hiit = session.focus.includes('hiit') || session.exercises.some((exercise) => exercise.hiit)
   const hasCardio = session.exercises.some((exercise) => exercise.kind === 'cardio')
-  const met = hasCardio ? 6.5 : 6
-  return Math.max(1, Math.round(met * bodyWeightKg * (minutes / 60)))
+  const met = hiit ? 8 : hasCardio ? 6.5 : 6
+  // Body weight not filled in yet (0) would make every session 1 kcal.
+  const kg = bodyWeightKg > 0 ? bodyWeightKg : DEFAULT_BODY_KG
+  return Math.max(1, Math.round(met * kg * (minutes / 60)))
 }
 
 export function sessionKcal(session: WorkoutSession, bodyWeightKg = DEFAULT_BODY_KG): number {
-  if (session.kcal && session.kcal > 0) return session.kcal
+  // Sessions saved while body weight was 0 stored 1 kcal; estimate those again.
+  if (session.kcal && session.kcal > 1) return session.kcal
   return estimateKcal(sessionMinutes(session), session, bodyWeightKg)
 }
 

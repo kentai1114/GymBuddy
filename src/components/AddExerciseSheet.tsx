@@ -13,16 +13,23 @@ const FILTERS: Array<MuscleGroup | 'all'> = ['all', 'chest', 'back', 'shoulders'
 export function AddExerciseSheet({
   excludeIds,
   initialMuscle,
+  anyGear = false,
+  actionLabel = '加入課表',
   onPick,
   onClose,
 }: {
   excludeIds: string[]
   initialMuscle?: MuscleGroup
+  /** List every move, not only ones the saved equipment allows (for logging past sessions). */
+  anyGear?: boolean
+  actionLabel?: string
   onPick: (exerciseId: string) => void
   onClose: () => void
 }) {
   const { state } = useWorkout()
-  const [muscle, setMuscle] = useState<MuscleGroup | 'all'>(initialMuscle ?? 'all')
+  const [muscle, setMuscle] = useState<MuscleGroup | 'all'>(
+    initialMuscle && FILTERS.includes(initialMuscle) ? initialMuscle : 'all',
+  )
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -31,11 +38,11 @@ export function AddExerciseSheet({
     return EXERCISES.filter(
       (e) =>
         !excludeIds.includes(e.id) &&
-        canDo(e, state.profile.equipment) &&
+        (anyGear || canDo(e, state.profile.equipment)) &&
         (muscle === 'all' || e.muscle === muscle) &&
         (!q || e.nameZh.toLowerCase().includes(q) || e.name.toLowerCase().includes(q)),
     )
-  }, [excludeIds, muscle, query, state.profile.equipment])
+  }, [anyGear, excludeIds, muscle, query, state.profile.equipment])
 
   return (
     <div className="sheet-root">
@@ -105,7 +112,7 @@ export function AddExerciseSheet({
                     </ol>
                     <button type="button" className="btn btn-primary btn-block" onClick={() => onPick(ex.id)}>
                       <Plus size={16} />
-                      加入課表
+                      {actionLabel}
                     </button>
                   </div>
                 )}

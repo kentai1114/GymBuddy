@@ -2423,6 +2423,41 @@ export const EXERCISES: Exercise[] = [
     defaultReps: 10,
     defaultRestSec: 75,
   },
+  // Demos for these two are drawn figures (public/demos/figures), not clips.
+  {
+    id: 'jumping-jack',
+    name: 'Jumping Jack',
+    nameZh: '開合跳',
+    muscle: 'cardio',
+    secondaryMuscles: ['legs', 'shoulders'],
+    equipment: 'bodyweight',
+    kind: 'cardio',
+    difficulty: 'beginner',
+    instructions: [
+      '企直，雙腳併埋，手放兩邊。',
+      '輕輕跳起，雙腳打開過肩寬，同時雙手由兩邊舉過頭。',
+      '再跳返埋，手放返落嚟，用前腳掌落地，連續做。',
+    ],
+    defaultDurationSec: 120,
+    defaultRestSec: 45,
+  },
+  {
+    id: 'high-knees',
+    name: 'High Knees',
+    nameZh: '高抬腿',
+    muscle: 'cardio',
+    secondaryMuscles: ['legs', 'core'],
+    equipment: 'bodyweight',
+    kind: 'cardio',
+    difficulty: 'beginner',
+    instructions: [
+      '原地企直，腰背挺直。',
+      '左右腳輪流將膝頭快速抬到腰咁高，手前後擺。',
+      '用前腳掌落地，保持節奏，連續做。',
+    ],
+    defaultDurationSec: 60,
+    defaultRestSec: 45,
+  },
 ]
 
 export const MUSCLE_LABELS: Record<string, string> = {
@@ -2434,6 +2469,7 @@ export const MUSCLE_LABELS: Record<string, string> = {
   core: '核心',
   cardio: '有氧',
   full_body: '全身',
+  hiit: 'HIIT',
 }
 
 export const EQUIPMENT_LABELS: Record<string, string> = {
@@ -2502,6 +2538,9 @@ const EASIER: Record<string, string[]> = {
   'sumo-deadlift': ['rack-pull', 'db-rdl'],
   'barbell-lunge': ['walking-lunge', 'reverse-lunge'],
   'jump-squat': ['bodyweight-squat'],
+  'star-jump': ['jumping-jack'],
+  'jump-rope': ['jumping-jack', 'high-knees'],
+  'high-knees': ['jumping-jack'],
   'nordic-curl': ['leg-curl', 'seated-leg-curl'],
   'ab-rollout': ['plank', 'dead-bug'],
   'sit-up': ['crunch', 'reverse-crunch'],
@@ -2540,13 +2579,13 @@ export const PICKABLE_MUSCLES = [
   'core',
   'cardio',
   'full_body',
+  'hiit',
 ] as const
 
 export const DURATION_OPTIONS = [
-  { minutes: 45, label: '45 分' },
+  { minutes: 30, label: '30 分鐘' },
+  { minutes: 45, label: '45 分鐘' },
   { minutes: 60, label: '1 小時' },
   { minutes: 90, label: '1.5 小時' },
   { minutes: 120, label: '2 小時' },
-  { minutes: 150, label: '2.5 小時' },
-  { minutes: 180, label: '3 小時' },
 ] as const
