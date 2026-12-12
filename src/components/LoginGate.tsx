@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Loader2, Lock } from 'lucide-react'
 import { MAX_TRIES, gateEnabled, isUnlocked, loadAttempts, tryPassword } from '@/lib/gate'
+import { BrandMark } from './Layout'
 
 function formatWait(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
@@ -71,7 +72,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
   return (
     <div className="gate">
       <form className="gate-card" onSubmit={submit}>
-        <p className="brand-mark">GymBuddy</p>
+        <BrandMark />
         <span className="gate-icon">
           <Lock size={22} />
         </span>

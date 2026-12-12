@@ -98,10 +98,20 @@ button {
 }
 
 .brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 800;
   letter-spacing: -0.03em;
   font-size: 1.05rem;
   color: var(--text);
+}
+
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: block;
 }
 
 .eyebrow {

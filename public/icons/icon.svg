@@ -1,8 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0B0B0D"/>
-  <g fill="#E11D48">
-    <polygon points="148,176 196,204 196,308 148,336 100,308 100,204"/>
-    <polygon points="364,176 412,204 412,308 364,336 316,308 316,204"/>
-    <rect x="148" y="236" width="216" height="40" rx="12"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A2A31"/>
+      <stop offset="1" stop-color="#0B0B0D"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.54" r="0.5">
+      <stop offset="0" stop-color="#E11D48" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#E11D48" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FB7185"/>
+      <stop offset="1" stop-color="#BE123C"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#B9B9C3"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="276" r="210" fill="url(#glow)"/>
+  <g transform="rotate(-35 256 276)">
+    <rect x="150" y="259" width="212" height="34" rx="17" fill="url(#bar)"/>
+    <rect x="84" y="206" width="38" height="140" rx="15" fill="url(#plate)"/>
+    <rect x="120" y="181" width="50" height="190" rx="18" fill="url(#plate)"/>
+    <rect x="342" y="181" width="50" height="190" rx="18" fill="url(#plate)"/>
+    <rect x="390" y="206" width="38" height="140" rx="15" fill="url(#plate)"/>
+    <g fill="#FFFFFF" opacity="0.28">
+      <rect x="128" y="193" width="10" height="166" rx="5"/>
+      <rect x="350" y="193" width="10" height="166" rx="5"/>
+    </g>
   </g>
+  <path d="M132 90 C140 128 140 128 178 136 C140 144 140 144 132 182 C124 144 124 144 86 136 C124 128 124 128 132 90 Z" fill="#FFFFFF"/>
+  <path d="M190 72 C194 88 194 88 210 92 C194 96 194 96 190 112 C186 96 186 96 170 92 C186 88 186 88 190 72 Z" fill="#FFFFFF" opacity="0.7"/>
 </svg>
